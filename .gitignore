@@ -1,2 +1,5 @@
 index.html.bak_*
 *.bak_v*
+.wrangler/
+node_modules/
+.cf_token_tmp

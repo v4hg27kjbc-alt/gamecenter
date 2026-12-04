@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",Arial,sans-serif;background:#f6f8fc;color:#1f2937;line-height:1.85}
+  body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",Arial,sans-serif;background:var(--gc-page-bg);color:var(--gc-text-strong);line-height:1.85}
   .wrap{max-width:860px;margin:0 auto;padding:26px 18px 80px}
   .hero{background:linear-gradient(135deg,#0f2c53,#1e4fa3 60%,#2f6fd0);color:#fff;border-radius:18px;padding:26px 24px;margin-bottom:18px;
     box-shadow:0 16px 38px rgba(30,79,163,.28);position:relative;overflow:hidden}
@@ -20,30 +20,35 @@
   .hero p{font-size:13.5px;opacity:.9;max-width:560px}
   .acts{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap;position:relative;z-index:1}
   .acts button{border:0;border-radius:11px;padding:11px 20px;font-size:13.5px;font-weight:600;cursor:pointer;transition:transform .16s ease}
-  .acts .main{background:#fff;color:#1e4fa3}
+  .acts .main{background:var(--gc-surface);color:var(--gc-accent)}
   .acts .ghost{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.34)}
   .acts button:hover{transform:translateY(-2px)}
-  .bar{display:flex;justify-content:space-between;align-items:center;margin:0 4px 12px;font-size:12.5px;color:#64748b;flex-wrap:wrap;gap:8px}
-  .bar .free{background:#ecfdf5;color:#047857;border-radius:20px;padding:3px 11px;font-size:12px;font-weight:600}
-  .doc{background:#fff;border:1px solid #e5eaf3;border-radius:16px;padding:34px 30px;min-height:200px}
-  .doc h1{font-size:23px;margin:6px 0 18px;color:#0f172a}
-  .doc h2{font-size:18px;margin:26px 0 10px;padding-left:10px;border-left:4px solid #2f6fd0;color:#1e293b}
-  .doc h3{font-size:15px;margin:20px 0 8px;color:#334155}
-  .doc p{margin-bottom:12px;font-size:14.5px;color:#334155}
+  .bar{display:flex;justify-content:space-between;align-items:center;margin:0 4px 12px;font-size:12.5px;color:var(--gc-text-dim);flex-wrap:wrap;gap:8px}
+  .bar .free{background:var(--gc-ok-bg);color:var(--gc-ok-fg);border-radius:20px;padding:3px 11px;font-size:12px;font-weight:600}
+  .doc{background:var(--gc-surface);border:1px solid var(--gc-border);border-radius:16px;padding:34px 30px;min-height:200px}
+  .doc h1{font-size:23px;margin:6px 0 18px;color:var(--gc-text-strong)}
+  .doc h2{font-size:18px;margin:26px 0 10px;padding-left:10px;border-left:4px solid #2f6fd0;color:var(--gc-text-strong)}
+  .doc h3{font-size:15px;margin:20px 0 8px;color:var(--gc-text)}
+  .doc p{margin-bottom:12px;font-size:14.5px;color:var(--gc-text)}
   .doc ul,.doc ol{margin:0 0 14px 22px}
-  .doc li{margin-bottom:6px;font-size:14.5px;color:#334155}
-  .doc blockquote{background:#f0f7ff;border-left:4px solid #93c5fd;border-radius:0 10px 10px 0;padding:12px 16px;margin:0 0 22px;font-size:13px;color:#1e40af}
-  .doc code{background:#eef2f7;border-radius:5px;padding:1px 5px;font-size:13px;font-family:ui-monospace,Menlo,monospace}
+  .doc li{margin-bottom:6px;font-size:14.5px;color:var(--gc-text)}
+  .doc blockquote{background:var(--gc-info-bg);border-left:4px solid #93c5fd;border-radius:0 10px 10px 0;padding:12px 16px;margin:0 0 22px;font-size:13px;color:var(--gc-chip-fg)}
+  .doc code{background:var(--gc-surface-3);border-radius:5px;padding:1px 5px;font-size:13px;font-family:ui-monospace,Menlo,monospace}
   .doc table{width:100%;border-collapse:collapse;margin:0 0 16px;font-size:13.5px}
-  .doc th,.doc td{border:1px solid #e2e8f0;padding:8px 10px;text-align:left}
-  .doc th{background:#f8fafc;font-weight:600}
+  .doc th,.doc td{border:1px solid var(--gc-border-2);padding:8px 10px;text-align:left}
+  .doc th{background:var(--gc-surface-2);font-weight:600}
   .skel{height:14px;border-radius:7px;background:linear-gradient(90deg,#eef2f8,#f7fafd,#eef2f8);background-size:200% 100%;animation:sh 1.2s infinite;margin-bottom:12px}
   @keyframes sh{0%{background-position:200% 0}100%{background-position:-200% 0}}
   .foot{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
-  .foot a{font-size:13px;color:#2f6fd0;text-decoration:none;background:#fff;border:1px solid #dfe8f3;border-radius:10px;padding:9px 14px}
+  .foot a{font-size:13px;color:var(--gc-accent);text-decoration:none;background:var(--gc-surface);border:1px solid var(--gc-border-2);border-radius:10px;padding:9px 14px}
 </style>
+<link rel="stylesheet" href="/assets/css/gc-theme-unified.css">
+<script src="/assets/js/gc-theme-unified.js"></script>
+<link rel="stylesheet" href="/assets/css/gc-lang-switch.css">
+<script src="/assets/js/gc-lang-dict.js"></script>
+<script src="/assets/js/gc-lang-switch.js" defer></script>
 </head>
-<body>
+<body class="gc-unified-page">
 <div class="wrap">
   <div class="hero">
     <span class="tag">免费上线 · 无需券码 · 无需登录</span>
@@ -153,5 +158,6 @@ $('top').addEventListener('click', function () { window.scrollTo({ top: 0, behav
 load();
 </script>
 <script src="/assets/gc-product.js?v=20261127" defer></script>
+  <script src="/assets/js/gc-page-ctrl.js" defer></script>
 </body>
 </html>

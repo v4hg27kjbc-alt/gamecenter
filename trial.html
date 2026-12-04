@@ -88,6 +88,11 @@
     opacity:0;transition:.22s;z-index:60;pointer-events:none;max-width:88vw}
   .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
+<link rel="stylesheet" href="/assets/css/gc-theme-unified.css">
+<script src="/assets/js/gc-theme-unified.js"></script>
+<link rel="stylesheet" href="/assets/css/gc-lang-switch.css">
+<script src="/assets/js/gc-lang-dict.js"></script>
+<script src="/assets/js/gc-lang-switch.js" defer></script>
 </head>
 <body>
 <div class="wm" id="wm"></div>
@@ -363,7 +368,8 @@
       +body
       +'<div class="ftr">溯源码 '+esc(code)+' 已在服务端登记，可与账号对应核验来源。'
       +'如发现未授权传播，可凭该溯源码定位分发源头。<br>© '+new Date().getFullYear()+' 民航客机收藏馆</div>'
-      +'</div></body></html>';
+      +'</div>  <script src="/assets/js/gc-page-ctrl.js" defer></script>
+</body></html>';
   }
 
   function download(){

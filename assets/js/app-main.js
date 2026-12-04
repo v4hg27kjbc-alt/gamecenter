@@ -515,7 +515,7 @@ async function openNewsPanel() {
       results.forEach(function(r) {
         if (r.status === 'fulfilled' && r.value && r.value.items) {
           allItems = allItems.concat(r.value.items.map(function(item) {
-            var rawText = (item.content || item.contentSnippet || '').replace(/<[^>]+>/g, '').replace(/&[^;]+;/g, ' ').replace(/\s+/g, ' ').trim();
+            var rawText = (item.content || item.contentSnippet || item.description || '').replace(/<[^>]+>/g, '').replace(/&[^;]+;/g, ' ').replace(/\s+/g, ' ').trim();
             return { title: item.title || '', link: item.link || '', pubDate: item.pubDate || '', snippet: rawText.substring(0, 350) };
           }));
         }
@@ -1403,7 +1403,7 @@ async function tryFetchRSSAndUpdate(content, today, shownTitles, shownUrls) {
     results.forEach(function(r) {
       if (r.status === 'fulfilled' && r.value && r.value.items) {
         allItems = allItems.concat(r.value.items.map(function(item) {
-          var rawText = (item.content || item.contentSnippet || '').replace(/<[^>]+>/g, '').replace(/&[^;]+;/g, ' ').replace(/\s+/g, ' ').trim();
+          var rawText = (item.content || item.contentSnippet || item.description || '').replace(/<[^>]+>/g, '').replace(/&[^;]+;/g, ' ').replace(/\s+/g, ' ').trim();
           return { title: item.title || '', link: item.link || '', pubDate: item.pubDate || '', snippet: rawText.substring(0, 350) };
         }));
       }
