@@ -4847,10 +4847,12 @@ function paShowErr(msg) {
   var err = document.getElementById('paErr');
   err.textContent = msg; err.style.display = 'block';
 }
+// 航空快讯：统一走后端聚合代理 /api/news（边缘节点直抓 RSS，KV 缓存 5 分钟）
+// 原先浏览器直连 rss2json.com 已被上游限流拒服，导致快讯长期抓不到内容
 const NEWS_FEEDS = [
-  'https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Fsimpleflying.com%2Ffeed',
-  'https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Faviationweek.com%2Frss.xml'
+  '/api/news'
 ];
+
 
 // 内置中文航空新闻兜底（≥15条），确保离线/file://协议下100%可显示
 const NEWS_STATIC = [
