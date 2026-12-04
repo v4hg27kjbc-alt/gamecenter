@@ -23,10 +23,65 @@ const SMS_VERSION = '2017-05-25';
 const SMS_ACTION = 'SendSmsVerifyCode';
 
 export async function onRequest(context) {
+  const req0 = context.request;
+  let corsHeaders = {};
+  try {
+    const c0 = resolveCors(req0, context.env);
+    corsHeaders = c0 && c0.headers ? c0.headers : {};
+  } catch (e) {}
+  try {
+    return await handleRequest(context);
+  } catch (err) {
+    /* 线上定位用：带 X-GC-Debug: 1 时回传真实异常，默认只给笼统文案 */
+    const raw = (err && (err.stack || err.message)) || String(err);
+    const debug = req0.headers.get('x-gc-debug') === '1';
+    return fail(
+      'internal_error',
+      debug ? '短信服务内部异常：' + String(raw).slice(0, 400) : '短信服务内部异常',
+      500,
+      corsHeaders
+    );
+  }
+}
+
+async function handleRequest(context) {
   const { request, env } = context;
 
   if (request.method === 'OPTIONS') return corsPreflight(request, env);
-  if (request.method !== 'POST') return methodNotAllowed(['POST']);
+
+  // ---- 配置自检（GET /api/sms-verify?diag=1）：只回答存在性与长度，不回传密钥原文 ----
+  if (request.method === 'GET') {
+    const u = new URL(request.url);
+    if (u.searchParams.get('diag')) {
+      const kvD = env.SMS_KV;
+      const akD = String(env.ALIBABA_CLOUD_ACCESS_KEY_ID || '').trim();
+      const skD = String(env.ALIBABA_CLOUD_ACCESS_KEY_SECRET || '').trim();
+      let kvOk = false;
+      let kvErr = '';
+      try {
+        if (kvD && typeof kvD.put === 'function') {
+          await kvD.put('sms:diag:ping', String(Date.now()), { expirationTtl: 120 });
+          kvOk = (await kvD.get('sms:diag:ping')) !== null;
+        }
+      } catch (e) {
+        kvErr = String((e && e.message) || e).slice(0, 200);
+      }
+      return ok({
+        kvBound: !!(kvD && typeof kvD.put === 'function'),
+        kvRoundTrip: kvOk,
+        kvError: kvErr,
+        akPresent: !!akD,
+        akLength: akD.length,
+        akPrefix: akD ? akD.slice(0, 4) : '',
+        skPresent: !!skD,
+        skLength: skD.length,
+        schemeName: (env && env.SMS_SCHEME_NAME) || '默认方案',
+        signName: (env && env.SMS_SIGN_NAME) || '速通互联验证码',
+        templateCode: (env && env.SMS_TEMPLATE_CODE) || '100001'
+      }, {});
+    }
+    return methodNotAllowed(['POST']);
+  }
 
   const cors = resolveCors(request, env);
   if (cors.hasOrigin && !cors.ok) {
@@ -85,7 +140,8 @@ export async function onRequest(context) {
   // ---- 直调阿里云 Dypnsapi HTTP API ----
   const upstream = await sendSmsVerifyCode(ak, sk, phone, code, env);
   if (!upstream.ok) {
-    return fail('upstream_error', '短信发送失败：' + upstream.message, 502, cors.headers);
+    const tail = (upstream.code ? String(upstream.code) + ' · ' : '') + upstream.message;
+    return fail('upstream_error', '短信发送失败：' + tail, 502, cors.headers);
   }
 
   return ok({ sent: true, phone: maskPhone(phone), expireIn: ttl, bizId: upstream.bizId || '' }, cors.headers);
@@ -151,8 +207,9 @@ async function sendSmsVerifyCode(ak, sk, phone, code, env) {
       const bizId = model.bizId || model.BizId || '';
       return { ok: true, bizId: bizId };
     }
+    const codeStr = String((data && (data.code || data.Code)) || ('http_' + res.status));
     const msg = (data && (data.message || data.Message)) || text.slice(0, 120) || ('HTTP ' + res.status);
-    return { ok: false, message: msg };
+    return { ok: false, code: codeStr, message: msg };
   } catch (err) {
     const aborted = err && (err.name === 'AbortError' || /abort/i.test(String(err.message || '')));
     return { ok: false, message: aborted ? '阿里云短信服务请求超时' : ((err && err.message) || '阿里云短信服务请求失败') };

@@ -336,7 +336,18 @@ export async function onRequest(context) {
   try {
     response = await context.next();
   } catch (err) {
-    return jsonResponse({ ok: false, error: 'internal_error', message: '服务内部异常' }, 500, jsonBase);
+    /* 兜底异常：默认对外只给笼统文案；带管理员口令或 X-GC-Debug 时回传真实原因，便于线上定位 */
+    var dbgPayload = { ok: false, error: 'internal_error', message: '服务内部异常' };
+    try {
+      var wantDebug = request.headers.get('x-gc-debug') === '1' || url.searchParams.get('debug') === '1';
+      if (wantDebug && readAdminToken(request)) {
+        var em = (err && (err.stack || err.message)) || String(err);
+        dbgPayload.detail = String(em).slice(0, 600);
+        dbgPayload.path = path;
+        dbgPayload.method = request.method;
+      }
+    } catch (e2) {}
+    return jsonResponse(dbgPayload, 500, jsonBase);
   }
 
   var newHeaders = new Headers(response.headers);
