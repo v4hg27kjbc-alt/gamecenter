@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>扫脸 / 绑脸 测试台 · 民航客机收藏馆（内部测试）</title>
+<style>
+  :root{
+    --bg:#070b12; --bg2:#0d1420; --card:#101a29; --line:#1d2c42;
+    --txt:#dbe6f4; --dim:#7f93ac; --acc:#3fb6ff; --ok:#28c76f; --warn:#ffab00; --bad:#ff5252;
+    --mono:"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
+  a{color:var(--acc);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1360px;margin:0 auto;padding:20px 18px 60px}
+
+  header.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+  .brand{font-size:19px;font-weight:700;letter-spacing:.2px}
+  .brand small{display:block;font-size:12px;font-weight:400;color:var(--dim);letter-spacing:0}
+  .badge{font-family:var(--mono);font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+  .badge.test{border-color:#2a4a6a;color:var(--acc);background:rgba(63,182,255,.08)}
+  .badge.local{border-color:#2b5a3f;color:#5ddb92;background:rgba(40,199,111,.08)}
+  .spacer{flex:1}
+
+  .notice{margin-top:14px;border:1px solid #2a4a6a;background:linear-gradient(180deg,rgba(63,182,255,.10),rgba(63,182,255,.03));
+    border-radius:12px;padding:12px 14px;font-size:12.5px;color:#bcd8ef;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+  .notice b{color:#e8f4ff}
+  .net{font-family:var(--mono);font-size:12px;padding:3px 9px;border-radius:8px;border:1px solid #2b5a3f;color:#5ddb92;background:rgba(40,199,111,.08);white-space:nowrap}
+  .net.alert{border-color:#6a2b2b;color:#ff8a80;background:rgba(255,82,82,.10)}
+
+  .grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;margin-top:18px;align-items:start}
+  @media (max-width:980px){.grid{grid-template-columns:1fr}}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .card h2{margin:0 0 10px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+  .card h2 .n{font-family:var(--mono);font-size:11px;color:var(--dim)}
+
+  .stagebox{position:relative;width:100%;aspect-ratio:4/3;background:#04070c;border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+  .mirror{position:absolute;inset:0;transform:scaleX(-1)}
+  #cam{width:100%;height:100%;object-fit:cover;display:block;background:#04070c}
+  #ov{position:absolute;inset:0;width:100%;height:100%}
+  .stagehid{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;
+    background:rgba(4,7,12,.86);text-align:center;padding:22px;color:var(--dim);font-size:13px}
+  .tip{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;font-size:13.5px;
+    background:linear-gradient(0deg,rgba(4,7,12,.92),rgba(4,7,12,0));color:#eaf4ff}
+  .tip b{color:#8fd8ff}
+  .rec{position:absolute;top:10px;left:10px;display:flex;gap:8px;flex-wrap:wrap}
+  .dot{font-family:var(--mono);font-size:11px;padding:3px 8px;border-radius:999px;background:rgba(4,7,12,.7);border:1px solid var(--line);color:var(--dim)}
+  .dot.on{color:#5ddb92;border-color:#2b5a3f}
+  .dot.off{color:#ff8a80;border-color:#6a2b2b}
+
+  .hud{display:grid;grid-template-columns:repeat(auto-fit,minmax(94px,1fr));gap:8px;margin-top:10px}
+  .kv{background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:7px 9px}
+  .kv span{display:block;font-size:10.5px;color:var(--dim);letter-spacing:.3px}
+  .kv b{font-family:var(--mono);font-size:13px;font-weight:600}
+  .kv b.ok{color:var(--ok)} .kv b.warn{color:var(--warn)} .kv b.bad{color:var(--bad)}
+
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+  button{font:inherit;font-size:13px;padding:8px 13px;border-radius:9px;border:1px solid var(--line);
+    background:#16233a;color:var(--txt);cursor:pointer;transition:.15s}
+  button:hover:not(:disabled){border-color:#33527a;background:#1b2c48}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:#1d6fae;border-color:#2a86cd}
+  button.primary:hover:not(:disabled){background:#2280c6}
+  button.danger{background:#4a1f24;border-color:#7a2f36;color:#ffbdbd}
+  button.ghost{background:transparent}
+  select,input[type=number],input[type=text]{font:inherit;font-size:13px;padding:7px 9px;border-radius:8px;
+    border:1px solid var(--line);background:var(--bg2);color:var(--txt);min-width:0}
+  input[type=number]{width:88px;font-family:var(--mono)}
+  input[type=range]{width:132px;accent-color:#3fb6ff}
+  label.chk{display:inline-flex;gap:7px;align-items:center;font-size:12.5px;color:#b9c9db;cursor:pointer}
+
+  .tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:12px;flex-wrap:wrap}
+  .tabs button{border:none;background:transparent;color:var(--dim);padding:8px 10px;border-radius:0;font-size:13px;
+    border-bottom:2px solid transparent}
+  .tabs button.active{color:#eaf4ff;border-bottom-color:var(--acc)}
+  .tabpane{display:none} .tabpane.active{display:block}
+
+  .prog{height:7px;border-radius:99px;background:#0a1524;overflow:hidden;border:1px solid var(--line)}
+  .prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#1d6fae,#3fb6ff);transition:width .2s}
+  .stepinfo{font-size:12.5px;color:#b9c9db;display:flex;justify-content:space-between;gap:10px;margin:6px 0}
+
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:6px 7px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--dim);font-weight:500;font-size:11.5px;letter-spacing:.3px}
+  td.mono,th.mono{font-family:var(--mono)}
+  .pill{font-family:var(--mono);font-size:11px;padding:2px 7px;border-radius:99px;border:1px solid var(--line)}
+  .pill.pass{color:#5ddb92;border-color:#2b5a3f;background:rgba(40,199,111,.1)}
+  .pill.deny{color:#ff8a80;border-color:#6a2b2b;background:rgba(255,82,82,.1)}
+  .empty{color:var(--dim);font-size:12.5px;padding:12px 0;text-align:center}
+
+  #chart{width:100%;height:132px;display:block;background:#080e18;border:1px solid var(--line);border-radius:10px}
+  .legend{font-size:11.5px;color:var(--dim);display:flex;gap:14px;flex-wrap:wrap;margin-top:6px}
+  .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+
+  #log{font-family:var(--mono);font-size:11.5px;max-height:230px;overflow:auto;background:#080e18;border:1px solid var(--line);
+    border-radius:10px;padding:8px 10px;white-space:pre-wrap;word-break:break-all}
+  #log .row1{color:#9db3ca}
+  #log .ok{color:#5ddb92} #log .warn{color:#ffc861} #log .bad{color:#ff8a80}
+
+  .hint{font-size:12px;color:var(--dim);line-height:1.6}
+  .hint code{font-family:var(--mono);background:#0b1524;border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#a7c6e2}
+
+  .kvline{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:5px 0;border-bottom:1px dashed rgba(29,44,66,.7)}
+  .kvline b{font-family:var(--mono);font-size:12.5px;color:#a7c6e2}
+  footer{margin-top:22px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--dim);display:flex;gap:14px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="brand">扫脸 / 绑脸 测试台
+      <small>民航客机收藏馆 · 人脸算法真人实测（独立页面，与线上登录链路完全隔离）</small>
+    </div>
+    <span class="badge test">TEST BUILD</span>
+    <span class="badge local">纯前端</span>
+    <span class="spacer"></span>
+    <span id="netBadge" class="net">后端 API 请求 0 · 静态资源 <span id="netStatic">0</span></span>
+  </header>
+
+  <div class="notice">
+    <b>隔离声明</b>
+    <span>本页不调用 <code style="font-family:var(--mono)">/api/face</code>、不写 KV、不发短信、不产生任何服务端存储；人脸特征仅保存在当前浏览器内存（可选 sessionStorage），关闭页面即失效。</span>
+    <span class="spacer"></span>
+    <span>页面版本 v1.0 · 检测参数与线上引擎一致（inputSize 320 / scoreThreshold 取同一 TH）</span>
+  </div>
+
+  <div class="grid">
+
+    <!-- ================= 左：摄像头舞台 ================= -->
+    <section class="card">
+      <h2>实时画面与姿态 <span class="n" id="engineState">模型未加载</span></h2>
+
+      <div class="stagebox">
+        <div class="mirror">
+          <video id="cam" playsinline muted autoplay></video>
+          <canvas id="ov"></canvas>
+        </div>
+        <div class="rec">
+          <span id="dotFace" class="dot off">未检出人脸</span>
+          <span id="dotPose" class="dot">姿态 --</span>
+          <span id="dotFps" class="dot">-- fps</span>
+        </div>
+        <div id="stageHid" class="stagehid">
+          <div style="font-size:15px;color:#cfe2f5">摄像头尚未开启</div>
+          <div>点击下方「开启摄像头」开始测试。浏览器会请求一次摄像头权限，仅在本地处理。</div>
+        </div>
+        <div id="tipBar" class="tip">等待开启摄像头</div>
+      </div>
+
+      <div class="hud">
+        <div class="kv"><span>分辨率</span><b id="hRes">--</b></div>
+        <div class="kv"><span>检测耗时</span><b id="hMs">--</b></div>
+        <div class="kv"><span>检测置信度</span><b id="hScore">--</b></div>
+        <div class="kv"><span>yaw（水平）</span><b id="hYaw">--</b></div>
+        <div class="kv"><span>ratio（纵向）</span><b id="hRatio">--</b></div>
+        <div class="kv"><span>正脸判定</span><b id="hCenter">--</b></div>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <button id="btnCam" class="primary">开启摄像头</button>
+        <select id="selDev" title="选择摄像头"><option value="">默认摄像头</option></select>
+        <label class="chk"><input id="chkMirror" type="checkbox" checked>镜像预览</label>
+        <label class="chk"><input id="chkDraw" type="checkbox" checked>绘制关键点</label>
+        <button id="btnCamOff" class="ghost" disabled>关闭</button>
+      </div>
+
+      <div class="row">
+        <label class="chk"><input id="chkLoose" type="checkbox">自测模式（跳过头姿校验，仅验证特征提取与比对）</label>
+      </div>
+      <div class="hint">自测模式用于没有真人配合时快速验证模型与比对链路；真人实测请保持关闭，严格按线上 17 步头姿序列采集。</div>
+    </section>
+
+    <!-- ================= 右：控制面板 ================= -->
+    <aside class="card">
+      <div class="tabs">
+        <button class="active" data-tab="bind">绑脸采集</button>
+        <button data-tab="match">扫脸比对</button>
+        <button data-tab="tune">阈值调试</button>
+        <button data-tab="data">日志与导出</button>
+      </div>
+
+      <!-- ---- 绑脸 ---- -->
+      <div class="tabpane active" id="pane-bind">
+        <div class="stepinfo">
+          <span><span id="bindStep">未开始</span> · 共 <b id="stageTotal">17</b> 步</span>
+          <span id="bindCount" style="font-family:var(--mono);color:#7f93ac">样本 0</span>
+        </div>
+        <div class="prog"><i id="bindProg"></i></div>
+
+        <div class="row" style="margin-top:12px">
+          <button id="btnBind" class="primary" disabled>开始绑脸采集</button>
+          <button id="btnBindStop" disabled>中止</button>
+        </div>
+
+        <div class="kvline"><span>每阶段连续命中帧数</span><b id="vNeed">2</b></div>
+        <div class="kvline"><span>特征样本上限</span><b id="vMaxSamples">120</b></div>
+        <div class="kvline"><span>离群样本剔除</span><b id="vReject">0</b></div>
+        <div class="kvline"><span>样本平均两两余弦</span><b id="vCohesion">--</b></div>
+
+        <h2 style="margin-top:16px">已生成模板 <span class="n">浏览器本地，最多 2 个（与线上 MAX_FACES 一致）</span></h2>
+        <table id="tblTpl">
+          <thead><tr><th>名称</th><th>样本</th><th>剔除</th><th>凝聚度</th><th>操作</th></tr></thead>
+          <tbody><tr><td colspan="5" class="empty">暂无模板</td></tr></tbody>
+        </table>
+
+        <div class="row" style="margin-top:10px">
+          <button id="btnTplClear" class="danger" disabled>清空全部模板</button>
+          <label class="chk"><input id="chkPersist" type="checkbox">刷新后保留（sessionStorage）</label>
+        </div>
+      </div>
+
+      <!-- ---- 比对 ---- -->
+      <div class="tabpane" id="pane-match">
+        <div class="row">
+          <button id="btnMatch" class="primary" disabled>开始实时比对</button>
+          <button id="btnMatchStop" disabled>停止</button>
+          <label class="chk"><input id="chkRecord" type="checkbox">记录帧级数据</label>
+        </div>
+
+        <div class="kvline"><span>比对阈值（线上 0.78）</span><b id="vTh">0.78</b></div>
+        <div class="row"><input id="rgTh" type="range" min="0.4" max="0.99" step="0.01" value="0.78">
+          <span class="hint" id="thState">未开始</span></div>
+
+        <div class="kvline"><span>当前最佳匹配</span><b id="vBest">--</b></div>
+        <div class="kvline"><span>实时判定</span><b id="vVerdict">--</b></div>
+        <div class="kvline"><span>已记录帧数</span><b id="vFrames">0</b></div>
+
+        <table id="tblRank" style="margin-top:12px">
+          <thead><tr><th>模板</th><th class="mono">余弦相似度</th><th>判定</th></tr></thead>
+          <tbody><tr><td colspan="3" class="empty">暂无模板，请先绑脸</td></tr></tbody>
+        </table>
+
+        <h2 style="margin-top:16px">相似度曲线 <span class="n">最近 150 帧</span></h2>
+        <canvas id="chart" width="640" height="132"></canvas>
+        <div class="legend">
+          <span><i style="background:#3fb6ff"></i>最佳相似度</span>
+          <span><i style="background:#28c76f"></i>通过阈值</span>
+          <span><i style="background:#ff5252"></i>拒绝阈值</span>
+        </div>
+      </div>
+
+      <!-- ---- 阈值 ---- -->
+      <div class="tabpane" id="pane-tune">
+        <div class="hint">下列阈值直接写入 <code>window.GCFaceEngine.TH</code>，与线上引擎共用同一份常量结构，修改即时生效，仅影响本页。</div>
+        <div style="margin-top:10px">
+          <div class="kvline"><span>检测置信度下限 minScore</span><b><input id="tMinScore" type="number" step="0.01" min="0.1" max="0.9"></b></div>
+          <div class="kvline"><span>正视水平容差 yawCenter</span><b><input id="tYawCenter" type="number" step="0.01" min="0.02" max="0.5"></b></div>
+          <div class="kvline"><span>转头触发 yawTurn</span><b><input id="tYawTurn" type="number" step="0.01" min="0.05" max="0.6"></b></div>
+          <div class="kvline"><span>正视纵向基准 ratioCenter</span><b><input id="tRatioCenter" type="number" step="0.01" min="0.3" max="0.9"></b></div>
+          <div class="kvline"><span>抬头触发（小于）ratioUp</span><b><input id="tRatioUp" type="number" step="0.01" min="0.2" max="0.7"></b></div>
+          <div class="kvline"><span>低头触发（大于）ratioDown</span><b><input id="tRatioDown" type="number" step="0.01" min="0.5" max="1.2"></b></div>
+          <div class="kvline"><span>正视纵向容差 ratioTol</span><b><input id="tRatioTol" type="number" step="0.01" min="0.01" max="0.3"></b></div>
+          <div class="kvline"><span>比对阈值（线上 0.78）</span><b><input id="tMatch" type="number" step="0.01" min="0.4" max="0.99"></b></div>
+          <div class="kvline"><span>每阶段连续命中帧数</span><b><input id="tNeed" type="number" step="1" min="1" max="6"></b></div>
+          <div class="kvline"><span>特征样本上限</span><b><input id="tMaxSamples" type="number" step="10" min="10" max="240"></b></div>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button id="btnThReset" class="ghost">恢复线上默认值</button>
+          <button id="btnThExport" class="ghost">导出参数快照</button>
+        </div>
+      </div>
+
+      <!-- ---- 日志 ---- -->
+      <div class="tabpane" id="pane-data">
+        <div class="row">
+          <button id="btnExportJson" class="primary">导出测试报告 JSON</button>
+          <button id="btnExportCsv" disabled>导出帧级数据 CSV</button>
+          <button id="btnLogClear" class="ghost">清空日志</button>
+        </div>
+        <div id="log"></div>
+        <div class="hint" style="margin-top:10px">导出内容包含：模板向量（128 维）、阈值快照、帧级采样、环境信息。文件在本地生成下载，不会上传。</div>
+      </div>
+    </aside>
+  </div>
+
+  <footer>
+    <span>民航客机收藏馆 · 内部测试页（不对外提供入口）</span>
+    <span>返回 <a href="/">主站首页</a></span>
+    <span class="spacer"></span>
+    <span id="footEnv" style="font-family:var(--mono);font-size:11px"></span>
+  </footer>
+</div>
+
+<script src="/assets/js/gc-face-engine.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var VERSION = 'test-face/1.0';
+  var DEFAULT_TH = { yawCenter:0.13, yawTurn:0.17, ratioCenter:0.55, ratioUp:0.42, ratioDown:0.72, ratioTol:0.06, minScore:0.42 };
+  var MATCH_DEFAULT = 0.78;      // 与 functions/api/face.js MATCH_THRESHOLD 一致
+  var MERGE_COS = 0.92;          // 线上样本合并阈值，仅用于报告呈现
+  var MAX_FACES = 2;
+  var MAX_SAMPLES_DEFAULT = 120;
+
+  /* 与线上 gc-face-login.js STAGES 完全一致的头姿序列 */
+  var STAGES = [
+    { dir:'center', tip:'请正视摄像头，把脸放进圆圈里', need:2 },
+    { dir:'up',     tip:'第 1 次抬头，看向上方', need:2 },
+    { dir:'center', tip:'很好，回到正中', need:1 },
+    { dir:'down',   tip:'第 1 次低头，看向下方', need:2 },
+    { dir:'center', tip:'很好，回到正中', need:1 },
+    { dir:'up',     tip:'第 2 次抬头，看向上方', need:2 },
+    { dir:'center', tip:'很好，回到正中', need:1 },
+    { dir:'down',   tip:'第 2 次低头，看向下方', need:2 },
+    { dir:'center', tip:'上下完成，回到正中', need:1 },
+    { dir:'left',   tip:'第 1 次向你的左手方向转头', need:2 },
+    { dir:'center', tip:'很好，回到正中', need:1 },
+    { dir:'right',  tip:'第 1 次向你的右手方向转头', need:2 },
+    { dir:'center', tip:'很好，回到正中', need:1 },
+    { dir:'left',   tip:'第 2 次向你的左手方向转头', need:2 },
+    { dir:'center', tip:'很好，回到正中', need:1 },
+    { dir:'right',  tip:'第 2 次向你的右手方向转头', need:2 },
+    { dir:'center', tip:'采集完成，正在生成人脸模板', need:1 }
+  ];
+
+  var S = {
+    stream: null, running: false, inFlight: false,
+    last: null, lastMs: 0, fps: 0, fpsT: 0, fpsN: 0,
+    templates: [], templateSeq: 0,
+    bind: null, match: null,
+    threshold: MATCH_DEFAULT,
+    need: 2, maxSamples: MAX_SAMPLES_DEFAULT,
+    samples: [],          // 帧级数据（勾选记录后累积）
+    history: [],          // 相似度曲线
+    apiCount: 0, staticCount: 0,
+    modelReady: false, modelMs: 0
+  };
+
+  /* ---------------- DOM ---------------- */
+  function $(id){ return document.getElementById(id); }
+  var video = $('cam'), ov = $('ov'), octx = ov.getContext('2d');
+
+  /* ---------------- 网络监控（仅计数，不拦截） ---------------- */
+  (function monitorNet(){
+    if (!window.fetch) return;
+    var orig = window.fetch.bind(window);
+    window.fetch = function(input){
+      try {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (/\/api\//.test(url)) S.apiCount++; else S.staticCount++;
+        refreshNet();
+      } catch(e){}
+      return orig.apply(null, arguments);
+    };
+  })();
+
+  function refreshNet(){
+    var b = $('netBadge');
+    $('netStatic').textContent = S.staticCount;
+    if (S.apiCount > 0) {
+      b.classList.add('alert');
+      b.innerHTML = '后端 API 请求 <span style="color:#ff8a80">' + S.apiCount + '</span>（异常，本页不应发起）· 静态资源 ' + S.staticCount;
+    } else {
+      b.classList.remove('alert');
+      b.innerHTML = '后端 API 请求 0 · 静态资源 <span id="netStatic">' + S.staticCount + '</span>';
+    }
+  }
+
+  /* ---------------- 日志 ---------------- */
+  function log(msg, cls){
+    var box = $('log');
+    var t = new Date();
+    var p = function(n){ return n < 10 ? '0'+n : ''+n; };
+    var line = document.createElement('div');
+    line.className = cls || 'row1';
+    line.textContent = '[' + p(t.getHours()) + ':' + p(t.getMinutes()) + ':' + p(t.getSeconds()) + '] ' + msg;
+    box.appendChild(line);
+    if (box.childNodes.length > 400) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  /* ---------------- 数值工具 ---------------- */
+  function norm(vec){
+    var sq = 0, i;
+    for (i = 0; i < vec.length; i++) sq += vec[i] * vec[i];
+    var n = Math.sqrt(sq);
+    if (!n || !isFinite(n)) return null;
+    var out = new Array(vec.length);
+    for (i = 0; i < vec.length; i++) out[i] = vec[i] / n;
+    return out;
+  }
+  function cos(a, b){
+    if (window.GCFaceEngine && GCFaceEngine.cosine) return GCFaceEngine.cosine(a, b);
+    if (!a || !b || a.length !== b.length) return -1;
+    var d = 0; for (var i = 0; i < a.length; i++) d += a[i] * b[i];
+    return d;
+  }
+  function fmt(n, d){ return (n == null || isNaN(n)) ? '--' : Number(n).toFixed(d == null ? 3 : d); }
+
+  /* ---------------- 引擎加载 ---------------- */
+  var engineLoadStart = 0;
+  function loadEngine(){
+    if (!window.GCFaceEngine) { log('GCFaceEngine 未加载（脚本缺失或被拦截）', 'bad'); return; }
+    engineLoadStart = performance.now();
+    $('engineState').textContent = '模型加载中…';
+    log('开始加载 face-api 与三个模型（tinyFaceDetector / faceLandmark68 / faceRecognition）');
+    GCFaceEngine.load().then(function(){
+      S.modelReady = true;
+      S.modelMs = Math.round(performance.now() - engineLoadStart);
+      $('engineState').textContent = '模型就绪 · ' + S.modelMs + ' ms';
+      log('模型加载完成，耗时 ' + S.modelMs + ' ms', 'ok');
+      applyThFromUI();
+      syncButtons();
+    }).catch(function(err){
+      $('engineState').textContent = '模型加载失败';
+      log('模型加载失败：' + (err && err.message ? err.message : err), 'bad');
+      $('tipBar').innerHTML = '<b>模型加载失败</b>，请检查 /assets/vendor/face-api/ 是否可访问';
+    });
+  }
+
+  /* ---------------- 摄像头 ---------------- */
+  function listDevices(){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    navigator.mediaDevices.enumerateDevices().then(function(list){
+      var sel = $('selDev'), cur = sel.value;
+      sel.innerHTML = '<option value="">默认摄像头</option>';
+      list.filter(function(d){ return d.kind === 'videoinput'; }).forEach(function(d, i){
+        var o = document.createElement('option');
+        o.value = d.deviceId;
+        o.textContent = d.label || ('摄像头 ' + (i + 1));
+        sel.appendChild(o);
+      });
+      if (cur) sel.value = cur;
+    }).catch(function(){});
+  }
+
+  function startCamera(deviceId){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      log('当前浏览器不支持 getUserMedia（需要 HTTPS 或 localhost）', 'bad');
+      return;
+    }
+    stopCamera();
+    var constraints = {
+      audio: false,
+      video: deviceId
+        ? { deviceId: { exact: deviceId }, width: { ideal: 960 }, height: { ideal: 720 } }
+        : { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 720 } }
+    };
+    navigator.mediaDevices.getUserMedia(constraints).then(function(stream){
+      S.stream = stream;
+      video.srcObject = stream;
+      return video.play().catch(function(){});
+    }).then(function(){
+      $('stageHid').style.display = 'none';
+      $('btnCamOff').disabled = false;
+      $('btnCam').textContent = '重新开启';
+      var t = S.stream && S.stream.getVideoTracks()[0];
+      log('摄像头已开启：' + (t ? t.label || 'unknown' : 'unknown'), 'ok');
+      $('footEnv').textContent = video.videoWidth ? '' : '';
+      listDevices();
+      resizeOv();
+      S.running = true;
+      S.fpsT = performance.now(); S.fpsN = 0;
+      loop();
+      syncButtons();
+    }).catch(function(err){
+      var name = err && err.name ? err.name : '';
+      var hint = '摄像头开启失败：' + (err && err.message ? err.message : err);
+      if (name === 'NotAllowedError') hint = '摄像头权限被拒绝，请在浏览器地址栏的站点设置中允许摄像头';
+      if (name === 'NotFoundError') hint = '未找到可用摄像头设备';
+      log(hint, 'bad');
+      $('tipBar').innerHTML = '<b>摄像头不可用</b> ' + hint;
+    });
+  }
+
+  function stopCamera(){
+    S.running = false;
+    if (S.stream) {
+      S.stream.getTracks().forEach(function(t){ try { t.stop(); } catch(e){} });
+      S.stream = null;
+    }
+    video.srcObject = null;
+    $('stageHid').style.display = '';
+    $('btnCamOff').disabled = true;
+    if (S.bind && S.bind.active) stopBind('摄像头关闭');
+    if (S.match && S.match.active) stopMatch('摄像头关闭');
+    syncButtons();
+  }
+
+  function resizeOv(){
+    var w = video.videoWidth || 960, h = video.videoHeight || 720;
+    ov.width = w; ov.height = h;
+    $('hRes').textContent = w + '×' + h;
+  }
+
+  /* ---------------- 单帧检测（参数与线上引擎完全一致） ---------------- */
+  function detectFrame(){
+    if (!window.faceapi || !S.modelReady || !video.videoWidth) return Promise.resolve(null);
+    var t0 = performance.now();
+    var opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: GCFaceEngine.TH.minScore });
+    return faceapi.detectSingleFace(video, opts)
+      .withFaceLandmarks()
+      .withFaceDescriptor()
+      .then(function(res){
+        S.lastMs = Math.round(performance.now() - t0);
+        if (!res || !res.descriptor) return null;
+        var vec = norm(Array.prototype.slice.call(res.descriptor));
+        if (!vec) return null;
+        return {
+          vec: vec,
+          pose: GCFaceEngine.poseOf(res.landmarks, res.detection.box),
+          score: res.detection.score,
+          box: res.detection.box,
+          pts: res.landmarks.positions,
+          ms: S.lastMs
+        };
+      })
+      .catch(function(){ S.lastMs = Math.round(performance.now() - t0); return null; });
+  }
+
+  /* ---------------- 主循环 ---------------- */
+  function loop(){
+    if (!S.running) return;
+    if (S.inFlight || video.readyState < 2) { requestAnimationFrame(loop); return; }
+    S.inFlight = true;
+    detectFrame().then(function(r){
+      S.last = r;
+      renderHud(r);
+      draw(r);
+      if (r) onFrame(r); 
+      S.inFlight = false;
+      S.fpsN++;
+      var now = performance.now();
+      if (now - S.fpsT >= 500) {
+        S.fps = Math.round(S.fpsN * 1000 / (now - S.fpsT));
+        S.fpsN = 0; S.fpsT = now;
+        $('dotFps').textContent = S.fps + ' fps';
+      }
+      requestAnimationFrame(loop);
+    }).catch(function(){
+      S.inFlight = false;
+      requestAnimationFrame(loop);
+    });
+  }
+
+  /* ---------------- HUD ---------------- */
+  function renderHud(r){
+    $('hMs').textContent = S.lastMs ? S.lastMs + ' ms' : '--';
+    var dFace = $('dotFace'), dPose = $('dotPose');
+    if (!r) {
+      $('hScore').textContent = '--';
+      $('hYaw').textContent = '--';
+      $('hRatio').textContent = '--';
+      $('hCenter').textContent = '未检出';
+      $('hCenter').className = 'bad';
+      dFace.className = 'dot off'; dFace.textContent = '未检出人脸';
+      dPose.className = 'dot'; dPose.textContent = '姿态 --';
+      return;
+    }
+    dFace.className = 'dot on'; dFace.textContent = '已锁定人脸';
+    $('hScore').textContent = fmt(r.score, 3);
+    $('hScore').className = r.score >= GCFaceEngine.TH.minScore ? 'ok' : 'warn';
+    $('hYaw').textContent = fmt(r.pose.yaw, 3);
+    $('hRatio').textContent = fmt(r.pose.ratio, 3);
+    var center = GCFaceEngine.matchDir('center', r.pose);
+    $('hCenter').textContent = center ? '是' : '否';
+    $('hCenter').className = center ? 'ok' : 'warn';
+
+    var dirs = ['center','up','down','left','right'].filter(function(d){ return GCFaceEngine.matchDir(d, r.pose); });
+    dPose.className = 'dot on';
+    dPose.textContent = dirs.length ? ('姿态 ' + dirs.map(zh).join('/')) : '姿态 未触发';
+  }
+  function zh(d){ return { center:'正', up:'上', down:'下', left:'左', right:'右' }[d] || d; }
+
+  /* ---------------- 绘制 ---------------- */
+  function draw(r){
+    if (!$('chkDraw').checked) { octx.clearRect(0, 0, ov.width, ov.height); return; }
+    octx.clearRect(0, 0, ov.width, ov.height);
+    if (!r) return;
+    var b = r.box;
+    octx.lineWidth = Math.max(2, ov.width / 400);
+    octx.strokeStyle = 'rgba(63,182,255,.95)';
+    octx.strokeRect(b.x, b.y, b.width, b.height);
+
+    octx.fillStyle = 'rgba(40,199,111,.95)';
+    var rad = Math.max(1.6, ov.width / 520);
+    for (var i = 0; i < r.pts.length; i++) {
+      octx.beginPath();
+      octx.arc(r.pts[i].x, r.pts[i].y, rad, 0, Math.PI * 2);
+      octx.fill();
+    }
+    // 眼中线 / 嘴中线 / 下巴基准线
+    var p = r.pts;
+    var eyeY = (p[36].y + p[45].y) / 2;
+    var mouthY = (r.pose.mouthY || 0), chinY = (r.pose.chinY || 0);
+    octx.lineWidth = Math.max(1, ov.width / 700);
+    octx.strokeStyle = 'rgba(63,182,255,.45)';
+    [eyeY, mouthY, chinY].forEach(function(y){
+      if (!y) return;
+      octx.beginPath(); octx.moveTo(b.x, y); octx.lineTo(b.x + b.width, y); octx.stroke();
+    });
+    octx.fillStyle = 'rgba(0,0,0,.55)';
+    octx.fillRect(b.x, b.y - 24, 150, 20);
+    octx.fillStyle = '#9fd8ff';
+    octx.font = Math.max(11, Math.round(ov.width / 55)) + 'px Menlo,monospace';
+    octx.fillText('yaw ' + fmt(r.pose.yaw, 2) + ' ratio ' + fmt(r.pose.ratio, 2), b.x + 4, b.y - 9);
+  }
+
+  /* ---------------- 绑脸状态机 ---------------- */
+  function stageList(){
+    if ($('chkLoose').checked) {
+      return [{ dir:'center', tip:'自测模式：保持正脸不动，正在采集特征', need:1, loose:true }];
+    }
+    return STAGES.map(function(s){ return { dir:s.dir, tip:s.tip, need:s.need }; });
+  }
+
+  function startBind(){
+    var stages = stageList();
+    S.bind = {
+      active: true, stages: stages, idx: 0, hit: 0,
+      collected: [], rejected: 0, missStreak: 0, startedAt: Date.now(),
+      loose: !!$('chkLoose').checked, target: S.maxSamples
+    };
+    $('stageTotal').textContent = stages.length;
+    $('btnBind').disabled = true; $('btnBindStop').disabled = false;
+    $('vReject').textContent = '0';
+    $('vCohesion').textContent = '--';
+    $('bindCount').textContent = '样本 0';
+    $('bindProg').style.width = '0%';
+    setStageTip();
+    log('开始绑脸采集（' + (S.bind.loose ? '自测模式' : '严格模式 ' + stages.length + ' 步') + '）', 'ok');
+  }
+
+  function setStageTip(){
+    var b = S.bind;
+    if (!b) return;
+    var st = b.stages[b.idx];
+    $('bindStep').textContent = '第 ' + (b.idx + 1) + ' / ' + b.stages.length + ' 步 · ' + zh(st.dir);
+    $('tipBar').innerHTML = '<b>' + st.tip + '</b>';
+  }
+
+  function stopBind(reason){
+    if (!S.bind) return;
+    S.bind.active = false;
+    $('btnBind').disabled = !S.modelReady || !S.running;
+    $('btnBindStop').disabled = true;
+    log('绑脸采集中止：' + reason, 'warn');
+  }
+
+  function bindFeed(r){
+    var b = S.bind;
+    if (!b || !b.active) return;
+    if (!r) {
+      b.missStreak++;
+      if (b.missStreak === 8) { $('tipBar').innerHTML = '<b>没有检测到人脸</b>，请靠近并让脸部完整进入画面'; }
+      return;
+    }
+    b.missStreak = 0;
+    var st = b.stages[b.idx];
+
+    if (b.loose) {
+      b.collected.push(r.vec);
+      b.hit++;
+      $('bindCount').textContent = '样本 ' + b.collected.length + ' / ' + b.target;
+      $('bindProg').style.width = Math.min(100, b.collected.length / b.target * 100) + '%';
+      if (b.collected.length >= b.target) finishBind();
+      return;
+    }
+
+    var ok = GCFaceEngine.matchDir(st.dir, r.pose);
+    if (!ok) {
+      b.hit = 0;
+      var need = '需要：' + st.tip;
+      $('tipBar').innerHTML = '<b>' + st.tip + '</b><span style="color:#7f93ac"> · 当前 yaw ' + fmt(r.pose.yaw, 2) + ' / ratio ' + fmt(r.pose.ratio, 2) + '</span>';
+      return;
+    }
+    b.hit++;
+    b.collected.push(r.vec);
+    $('bindCount').textContent = '样本 ' + b.collected.length;
+    var total = b.stages.length;
+    var pct = (b.idx + Math.min(1, b.hit / st.need)) / total * 100;
+    $('bindProg').style.width = Math.min(100, pct) + '%';
+    if (b.hit >= st.need) {
+      b.hit = 0;
+      b.idx++;
+      if (b.idx >= b.stages.length) finishBind();
+      else setStageTip();
+    }
+  }
+
+  function finishBind(){
+    var b = S.bind;
+    b.active = false;
+    $('btnBindStop').disabled = true;
+    $('btnBind').disabled = !S.modelReady || !S.running;
+    $('tipBar').innerHTML = '<b>采集完成，正在生成人脸模板…</b>';
+
+    var raw = b.collected.slice(0, Math.max(4, S.maxSamples));
+    if (raw.length < 4) {
+      log('有效样本不足（' + raw.length + ' 帧），无法生成模板', 'bad');
+      $('tipBar').innerHTML = '<b>采集失败</b>：有效样本不足，请确认光线与摄像头';
+      return;
+    }
+    // 离群剔除：与质心余弦 < 0.6 的样本视为离群（与引擎 average 内部逻辑一致）
+    var centroid = new Array(raw[0].length).fill(0);
+    raw.forEach(function(v){ for (var i = 0; i < v.length; i++) centroid[i] += v[i] / raw.length; });
+    var cen = norm(centroid);
+    var keep = raw.filter(function(v){ return cos(v, cen) >= 0.6; });
+    var rejected = raw.length - keep.length;
+    if (!keep.length) { keep = raw; rejected = 0; }
+
+    // 平均后重新归一化（与 GCFaceEngine.average 同算法）
+    var avg = new Array(keep[0].length).fill(0);
+    keep.forEach(function(v){ for (var i = 0; i < v.length; i++) avg[i] += v[i] / keep.length; });
+    var vec = norm(avg);
+
+    // 凝聚度：样本两两余弦均值
+    var pairs = 0, sum = 0;
+    for (var i = 0; i < keep.length; i++) {
+      for (var j = i + 1; j < keep.length; j++) { sum += cos(keep[i], keep[j]); pairs++; }
+    }
+    var cohesion = pairs ? sum / pairs : null;
+
+    if (S.templates.length >= MAX_FACES) {
+      log('模板已达上限 ' + MAX_FACES + '，请先删除一个再采集', 'warn');
+      $('tipBar').innerHTML = '<b>模板已达上限</b>，请先删除已有模板';
+      return;
+    }
+
+    S.templateSeq++;
+    var tpl = {
+      id: 'T' + S.templateSeq,
+      name: '模板 ' + S.templateSeq,
+      vec: vec,
+      samples: keep.length,
+      rejected: rejected,
+      cohesion: cohesion,
+      mode: b.loose ? '自测' : '严格',
+      stages: b.stages.length,
+      createdAt: new Date().toISOString(),
+      costMs: Date.now() - b.startedAt
+    };
+    S.templates.push(tpl);
+    persistTemplates();
+
+    $('vReject').textContent = String(rejected);
+    $('vCohesion').textContent = cohesion ? fmt(cohesion, 3) : '--';
+    $('bindProg').style.width = '100%';
+    $('bindStep').textContent = '采集完成 · 共 ' + b.stages.length + ' 步';
+    $('tipBar').innerHTML = '<b>模板已生成</b>：' + keep.length + ' 帧平均，剔除 ' + rejected + ' 帧，凝聚度 ' + (cohesion ? fmt(cohesion, 3) : '--');
+    log('模板生成成功：样本 ' + keep.length + '，剔除 ' + rejected + '，凝聚度 ' + (cohesion ? fmt(cohesion, 3) : '--') + '，耗时 ' + tpl.costMs + ' ms', 'ok');
+    renderTemplates();
+    syncButtons();
+  }
+
+  /* ---------------- 模板管理 ---------------- */
+  function persistTemplates(){
+    try {
+      if (!$('chkPersist').checked) { sessionStorage.removeItem('gc_test_face_tpl'); return; }
+      var dump = S.templates.map(function(t){ return { id:t.id, name:t.name, samples:t.samples, rejected:t.rejected, cohesion:t.cohesion, mode:t.mode, stages:t.stages, createdAt:t.createdAt, vec:t.vec }; });
+      sessionStorage.setItem('gc_test_face_tpl', JSON.stringify(dump));
+    } catch (e) { log('sessionStorage 写入失败（可能是隐私模式）：' + e.message, 'warn'); }
+  }
+  function restoreTemplates(){
+    try {
+      var raw = sessionStorage.getItem('gc_test_face_tpl');
+      if (!raw) return;
+      var arr = JSON.parse(raw);
+      if (!Array.isArray(arr) || !arr.length) return;
+      S.templates = arr.filter(function(t){ return t && t.vec && t.vec.length === 128; });
+      S.templateSeq = S.templates.length;
+      renderTemplates();
+      log('已从 sessionStorage 恢复 ' + S.templates.length + ' 个模板', 'ok');
+    } catch (e) {}
+  }
+
+  function renderTemplates(){
+    var tb = $('tblTpl').querySelector('tbody');
+    tb.innerHTML = '';
+    if (!S.templates.length) {
+      tb.innerHTML = '<tr><td colspan="5" class="empty">暂无模板</td></tr>';
+    } else {
+      S.templates.forEach(function(t){
+        var tr = document.createElement('tr');
+        tr.innerHTML = '<td>' + t.name + '<div style="font-size:11px;color:#7f93ac">' + t.mode + ' · ' + t.stages + ' 步</div></td>' +
+          '<td class="mono">' + t.samples + '</td>' +
+          '<td class="mono">' + t.rejected + '</td>' +
+          '<td class="mono">' + (t.cohesion ? fmt(t.cohesion, 3) : '--') + '</td>' +
+          '<td></td>';
+        var td = tr.lastChild;
+        var del = document.createElement('button');
+        del.textContent = '删除'; del.className = 'danger ghost';
+        del.style.padding = '3px 8px'; del.style.fontSize = '12px';
+        del.onclick = function(){
+          S.templates = S.templates.filter(function(x){ return x.id !== t.id; });
+          persistTemplates(); renderTemplates(); renderRank(); syncButtons();
+          log('已删除模板 ' + t.name, 'warn');
+        };
+        td.appendChild(del);
+        tb.appendChild(tr);
+      });
+    }
+    $('btnTplClear').disabled = !S.templates.length;
+    renderRank();
+  }
+
+  function renderRank(){
+    var tb = $('tblRank').querySelector('tbody');
+    tb.innerHTML = '';
+    if (!S.templates.length) {
+      tb.innerHTML = '<tr><td colspan="3" class="empty">暂无模板，请先绑脸</td></tr>';
+      return;
+    }
+    var last = S.lastMatch || null;
+    var rows = S.templates.map(function(t){
+      var s = last && last.scores && last.scores[t.id] != null ? last.scores[t.id] : null;
+      return { t: t, s: s };
+    }).sort(function(a, b){ return (b.s == null ? -9 : b.s) - (a.s == null ? -9 : a.s); });
+    rows.forEach(function(r){
+      var tr = document.createElement('tr');
+      var pass = r.s != null && r.s >= S.threshold;
+      tr.innerHTML = '<td>' + r.t.name + '</td>' +
+        '<td class="mono">' + (r.s == null ? '--' : fmt(r.s, 4)) + '</td>' +
+        '<td><span class="pill ' + (r.s == null ? '' : (pass ? 'pass' : 'deny')) + '">' +
+        (r.s == null ? '待测' : (pass ? '通过' : '拒绝')) + '</span></td>';
+      tb.appendChild(tr);
+    });
+  }
+
+  /* ---------------- 比对 ---------------- */
+  function startMatch(){
+    if (!S.templates.length) { log('没有模板，无法比对', 'bad'); return; }
+    S.match = { active: true, startedAt: Date.now(), pass: 0, total: 0 };
+    S.history = [];
+    $('btnMatch').disabled = true; $('btnMatchStop').disabled = false;
+    $('thState').textContent = '比对中…';
+    log('开始实时比对，阈值 ' + fmt(S.threshold, 2) + '，启动帧数 ' + (S.samples.length), 'ok');
+  }
+  function stopMatch(reason){
+    if (!S.match) return;
+    S.match.active = false;
+    $('btnMatch').disabled = !S.modelReady || !S.templates.length;
+    $('btnMatchStop').disabled = true;
+    $('thState').textContent = S.samples.length ? ('已记录 ' + S.samples.length + ' 帧') : '未开始';
+    log('比对停止：' + reason + '（累计 ' + S.samples.length + ' 帧）', 'warn');
+  }
+
+  function matchFeed(r){
+    var m = S.match;
+    if (!m || !m.active) return;
+    if (!r) return;
+    var scores = {}, best = -1, bestTpl = null;
+    S.templates.forEach(function(t){
+      var s = cos(r.vec, t.vec);
+      scores[t.id] = s;
+      if (s > best) { best = s; bestTpl = t; }
+    });
+    var pass = best >= S.threshold;
+    m.total++;
+    if (pass) m.pass++;
+    S.lastMatch = { scores: scores, best: best, tpl: bestTpl, pass: pass };
+
+    $('vBest').textContent = (bestTpl ? bestTpl.name + ' · ' : '') + fmt(best, 4);
+    $('vBest').className = pass ? 'ok' : 'bad';
+    $('vVerdict').textContent = pass ? '通过（可识别）' : '拒绝（不匹配）';
+    $('vVerdict').className = pass ? 'ok' : 'bad';
+    renderRank();
+
+    S.history.push(best);
+    if (S.history.length > 150) S.history.shift();
+    drawChart();
+
+    if ($('chkRecord').checked) {
+      S.samples.push({
+        ts: Date.now(), score: r.score, yaw: r.pose.yaw, ratio: r.pose.ratio,
+        best: best, bestName: bestTpl ? bestTpl.name : '', pass: pass,
+        other: Object.keys(scores).map(function(k){ return fmt(scores[k], 4); }).join('|')
+      });
+      $('vFrames').textContent = S.samples.length;
+      $('btnExportCsv').disabled = false;
+    }
+  }
+
+  function drawChart(){
+    var c = $('chart'), ctx = c.getContext('2d');
+    var W = c.width, H = c.height;
+    ctx.clearRect(0, 0, W, H);
+    // 网格
+    ctx.strokeStyle = 'rgba(29,44,66,.8)'; ctx.lineWidth = 1;
+    for (var gy = 1; gy < 4; gy++) {
+      ctx.beginPath(); ctx.moveTo(0, H * gy / 4); ctx.lineTo(W, H * gy / 4); ctx.stroke();
+    }
+    function yOf(v){ return H - (Math.max(0, Math.min(1, v)) * (H - 12) + 6); }
+    // 阈值线
+    ctx.strokeStyle = 'rgba(40,199,111,.7)'; ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(0, yOf(S.threshold)); ctx.lineTo(W, yOf(S.threshold)); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,82,82,.5)';
+    ctx.beginPath(); ctx.moveTo(0, yOf(S.threshold - 0.2)); ctx.lineTo(W, yOf(S.threshold - 0.2)); ctx.stroke();
+    ctx.setLineDash([]);
+    if (S.history.length < 2) return;
+    ctx.strokeStyle = '#3fb6ff'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    var n = S.history.length;
+    S.history.forEach(function(v, i){
+      var x = W * i / (n - 1), y = yOf(v);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    // 最新点
+    var lx = W, ly = yOf(S.history[n - 1]);
+    ctx.fillStyle = S.history[n - 1] >= S.threshold ? '#28c76f' : '#ff5252';
+    ctx.beginPath(); ctx.arc(lx - 2, ly, 3.4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function onFrame(r){
+    if (S.bind && S.bind.active) bindFeed(r);
+    if (S.match && S.match.active) matchFeed(r);
+  }
+
+  /* ---------------- 阈值 ---------------- */
+  var TH_KEYS = ['yawCenter','yawTurn','ratioCenter','ratioUp','ratioDown','ratioTol','minScore'];
+  var TH_INPUT = { yawCenter:'tYawCenter', yawTurn:'tYawTurn', ratioCenter:'tRatioCenter', ratioUp:'tRatioUp', ratioDown:'tRatioDown', ratioTol:'tRatioTol', minScore:'tMinScore' };
+
+  function fillThInputs(){
+    TH_KEYS.forEach(function(k){ $(TH_INPUT[k]).value = GCFaceEngine.TH[k]; });
+    $('tMatch').value = S.threshold;
+    $('tNeed').value = S.need;
+    $('tMaxSamples').value = S.maxSamples;
+    $('vTh').textContent = fmt(S.threshold, 2);
+    $('vNeed').textContent = S.need;
+    $('vMaxSamples').textContent = S.maxSamples;
+  }
+  function applyThFromUI(){
+    var changed = [];
+    TH_KEYS.forEach(function(k){
+      var v = parseFloat($(TH_INPUT[k]).value);
+      if (!isNaN(v) && GCFaceEngine.TH[k] !== v) { GCFaceEngine.TH[k] = v; changed.push(k + '=' + v); }
+    });
+    var mt = parseFloat($('tMatch').value);
+    if (!isNaN(mt) && Math.abs(mt - S.threshold) > 1e-6) { S.threshold = mt; $('rgTh').value = mt; changed.push('match=' + mt); }
+    var nd = parseInt($('tNeed').value, 10);
+    if (!isNaN(nd)) S.need = Math.max(1, Math.min(6, nd));
+    var ms = parseInt($('tMaxSamples').value, 10);
+    if (!isNaN(ms)) S.maxSamples = Math.max(10, Math.min(240, ms));
+    $('vTh').textContent = fmt(S.threshold, 2);
+    $('vNeed').textContent = S.need;
+    $('vMaxSamples').textContent = S.maxSamples;
+    // 把阶段 need 也按当前设置刷新
+    STAGES.forEach(function(s, i){ if (s.dir !== 'center') s.need = S.need; });
+    drawChart(); renderRank();
+    if (changed.length) log('阈值更新：' + changed.join(', '));
+  }
+
+  /* ---------------- 导出 ---------------- */
+  function download(name, text, mime){
+    var blob = new Blob([text], { type: mime || 'application/json;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 400);
+    log('已导出 ' + name + '（' + Math.round(blob.size / 1024) + ' KB）', 'ok');
+  }
+  function stamp(){
+    var d = new Date(), p = function(n){ return n < 10 ? '0' + n : '' + n; };
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+  }
+
+  function exportJson(){
+    var report = {
+      version: VERSION, exportedAt: new Date().toISOString(),
+      env: {
+        ua: navigator.userAgent, dpr: window.devicePixelRatio,
+        screen: screen.width + 'x' + screen.height,
+        camera: video.videoWidth + 'x' + video.videoHeight,
+        modelLoadMs: S.modelMs
+      },
+      thresholds: Object.assign({}, GCFaceEngine.TH, { match: S.threshold, need: S.need, maxSamples: S.maxSamples, engineMatchThreshold: MATCH_DEFAULT, mergeCos: MERGE_COS }),
+      templates: S.templates.map(function(t){
+        return { id: t.id, name: t.name, samples: t.samples, rejected: t.rejected, cohesion: t.cohesion, mode: t.mode, stages: t.stages, createdAt: t.createdAt, costMs: t.costMs, vec: t.vec.map(function(x){ return Number(x.toFixed(6)); }) };
+      }),
+      frames: S.samples,
+      summary: {
+        templateCount: S.templates.length,
+        recordedFrames: S.samples.length,
+        passFrames: S.samples.filter(function(f){ return f.pass; }).length,
+        bestEver: S.samples.length ? Math.max.apply(null, S.samples.map(function(f){ return f.best; })) : null,
+        apiCalls: S.apiCount
+      }
+    };
+    download('gc-face-test-' + stamp() + '.json', JSON.stringify(report, null, 2));
+  }
+
+  function exportCsv(){
+    if (!S.samples.length) return;
+    var head = 'ts,detScore,yaw,ratio,best,primaryTemplate,pass,otherScores\n';
+    var lines = S.samples.map(function(f){
+      return [f.ts, fmt(f.score, 4), fmt(f.yaw, 4), fmt(f.ratio, 4), fmt(f.best, 4), f.bestName, f.pass ? 1 : 0, f.other].join(',');
+    });
+    download('gc-face-frames-' + stamp() + '.csv', head + lines.join('\n'), 'text/csv;charset=utf-8');
+  }
+
+  /* ---------------- 按钮状态 ---------------- */
+  function syncButtons(){
+    var camReady = !!S.stream;
+    var tplReady = S.templates.length > 0;
+    $('btnBind').disabled = !(S.modelReady && camReady) || !!(S.bind && S.bind.active);
+    $('btnBindStop').disabled = !(S.bind && S.bind.active);
+    $('btnMatch').disabled = !(S.modelReady && camReady && tplReady) || !!(S.match && S.match.active);
+    $('btnMatchStop').disabled = !(S.match && S.match.active);
+    $('btnTplClear').disabled = !tplReady;
+    $('btnExportCsv').disabled = !S.samples.length;
+    if (!camReady) $('btnBind').disabled = true;
+  }
+
+  /* ---------------- 事件绑定 ---------------- */
+  function bindEvents(){
+    $('btnCam').onclick = function(){
+      var dev = $('selDev').value;
+      startCamera(dev);
+    };
+    $('btnCamOff').onclick = function(){ stopCamera(); log('摄像头已关闭'); };
+    $('selDev').onchange = function(){ if (S.stream) startCamera(this.value); };
+    $('chkMirror').onchange = function(){
+      document.querySelector('.mirror').style.transform = this.checked ? 'scaleX(-1)' : 'none';
+    };
+    $('chkLoose').onchange = function(){
+      log('自测模式：' + (this.checked ? '开启（跳过头姿校验）' : '关闭（严格按 17 步序列）'), 'warn');
+      $('stageTotal').textContent = stageList().length;
+    };
+
+    $('btnBind').onclick = startBind;
+    $('btnBindStop').onclick = function(){ stopBind('用户中止'); };
+    $('btnTplClear').onclick = function(){
+      if (!S.templates.length) return;
+      if (!confirm('清空全部 ' + S.templates.length + ' 个本地人脸模板？该操作仅影响本页内存/sessionStorage，不影响线上数据。')) return;
+      S.templates = []; persistTemplates(); renderTemplates(); syncButtons();
+      log('已清空全部模板', 'warn');
+    };
+    $('chkPersist').onchange = persistTemplates;
+
+    $('btnMatch').onclick = startMatch;
+    $('btnMatchStop').onclick = function(){ stopMatch('用户停止'); };
+    $('rgTh').oninput = function(){
+      S.threshold = parseFloat(this.value);
+      $('tMatch').value = S.threshold;
+      $('vTh').textContent = fmt(S.threshold, 2);
+      drawChart(); renderRank();
+    };
+
+    TH_KEYS.forEach(function(k){
+      $(TH_INPUT[k]).onchange = applyThFromUI;
+    });
+    ['tMatch','tNeed','tMaxSamples'].forEach(function(id){ $(id).onchange = applyThFromUI; });
+
+    $('btnThReset').onclick = function(){
+      TH_KEYS.forEach(function(k){ GCFaceEngine.TH[k] = DEFAULT_TH[k]; $(TH_INPUT[k]).value = DEFAULT_TH[k]; });
+      S.threshold = MATCH_DEFAULT; $('tMatch').value = MATCH_DEFAULT; $('rgTh').value = MATCH_DEFAULT;
+      S.need = 2; $('tNeed').value = 2;
+      S.maxSamples = MAX_SAMPLES_DEFAULT; $('tMaxSamples').value = MAX_SAMPLES_DEFAULT;
+      STAGES.forEach(function(s, i){ s.need = (STAGES[i].dir === 'center') ? 1 : 2; });
+      $('vTh').textContent = fmt(S.threshold, 2); $('vNeed').textContent = S.need; $('vMaxSamples').textContent = S.maxSamples;
+      drawChart(); renderRank();
+      log('阈值已恢复线上默认值', 'ok');
+    };
+    $('btnThExport').onclick = function(){
+      download('gc-face-thresholds-' + stamp() + '.json', JSON.stringify({
+        engine: Object.assign({}, GCFaceEngine.TH), match: S.threshold, need: S.need, maxSamples: S.maxSamples, exportedAt: new Date().toISOString()
+      }, null, 2));
+    };
+
+    $('btnExportJson').onclick = exportJson;
+    $('btnExportCsv').onclick = exportCsv;
+    $('btnLogClear').onclick = function(){ $('log').innerHTML = ''; };
+
+    document.querySelectorAll('.tabs button').forEach(function(b){
+      b.onclick = function(){
+        document.querySelectorAll('.tabs button').forEach(function(x){ x.classList.remove('active'); });
+        document.querySelectorAll('.tabpane').forEach(function(x){ x.classList.remove('active'); });
+        b.classList.add('active');
+        $('pane-' + b.dataset.tab).classList.add('active');
+        if (b.dataset.tab === 'match') drawChart();
+      };
+    });
+
+    window.addEventListener('beforeunload', function(){ if (S.stream) S.stream.getTracks().forEach(function(t){ t.stop(); }); });
+  }
+
+  /* ---------------- 启动 ---------------- */
+  function boot(){
+    $('footEnv').textContent = VERSION + ' · ' + navigator.platform;
+    bindEvents();
+    fillThInputs();
+    restoreTemplates();
+    refreshNet();
+    drawChart();
+    syncButtons();
+    log('测试台启动 ' + VERSION + ' · 后端 API 请求将被计数校验（应为 0）');
+    loadEngine();
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', listDevices);
+    }
+    listDevices();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
+</body>
+</html>
