@@ -573,7 +573,8 @@ export async function onRequestGet(context) {
   let remoteUsed = false;
   if (!hasKv) {
     const remote = await remoteItems(env, 'banners');
-    if (remote) { base = remote.map(function (x, i) { return normalize(x, i); }); remoteUsed = true; }
+    // 远端清单必须并入内置登记清单，否则页面级横幅会整批消失、无法纳管
+    if (remote) { base = mergeBuiltin(remote.map(function (x, i) { return normalize(x, i); }), store.deleted); remoteUsed = true; }
   }
   const srcLabel = remoteUsed ? 'remote' : (hasKv ? 'kv' : 'builtin');
 
