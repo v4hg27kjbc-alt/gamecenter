@@ -21,17 +21,29 @@
   var K_DID = 'gc_face_device_id';
   var K_DKEY = 'gc_face_device_key';
   var MAX_FACES = 2;
-  var WELCOME_TEXT = '欢迎继续使用，快去探索民航科技收藏馆吧。';
+  var WELCOME_TEXT = '登录成功，继续探索民航科技收藏馆吧';
 
   /* 绑定向导阶段：看向摄像头 + 上下转头两次 */
+  /* 头姿学习序列：上下各两次、左右各两次，每次之间回正校验。
+     每个动作需连续命中 need 帧才算完成（由 GCFaceEngine.matchDir 判定）。 */
   var STAGES = [
-    { dir: 'center', tip: '请正视摄像头，保持自然表情', say: '请正视摄像头，保持自然表情', ms: 2000 },
-    { dir: 'up', tip: '请慢慢抬头，看向上方', say: '请慢慢抬头，看向上方', ms: 1800 },
-    { dir: 'down', tip: '请慢慢低头，看向下方', say: '请慢慢低头，看向下方', ms: 1800 },
-    { dir: 'center', tip: '回到正中，继续看向摄像头', say: '回到正中，继续看向摄像头', ms: 1700 },
-    { dir: 'up', tip: '第二次，请慢慢抬头', say: '第二次，请慢慢抬头', ms: 1700 },
-    { dir: 'down', tip: '第二次，请慢慢低头', say: '第二次，请慢慢低头', ms: 1700 },
-    { dir: 'center', tip: '采集完成，正在生成人脸模板', say: '采集完成，正在生成人脸模板', ms: 1200 }
+    { dir: 'center', tip: '请正视摄像头，把脸放进圆圈里', need: 2 },
+    { dir: 'up', tip: '第 1 次抬头，看向上方', need: 2 },
+    { dir: 'center', tip: '很好，回到正中', need: 1 },
+    { dir: 'down', tip: '第 1 次低头，看向下方', need: 2 },
+    { dir: 'center', tip: '很好，回到正中', need: 1 },
+    { dir: 'up', tip: '第 2 次抬头，看向上方', need: 2 },
+    { dir: 'center', tip: '很好，回到正中', need: 1 },
+    { dir: 'down', tip: '第 2 次低头，看向下方', need: 2 },
+    { dir: 'center', tip: '上下完成，回到正中', need: 1 },
+    { dir: 'left', tip: '第 1 次向你的左手方向转头', need: 2 },
+    { dir: 'center', tip: '很好，回到正中', need: 1 },
+    { dir: 'right', tip: '第 1 次向你的右手方向转头', need: 2 },
+    { dir: 'center', tip: '很好，回到正中', need: 1 },
+    { dir: 'left', tip: '第 2 次向你的左手方向转头', need: 2 },
+    { dir: 'center', tip: '很好，回到正中', need: 1 },
+    { dir: 'right', tip: '第 2 次向你的右手方向转头', need: 2 },
+    { dir: 'center', tip: '采集完成，正在生成人脸模板', need: 1 }
   ];
 
   /* ---------------- 小工具 ---------------- */
@@ -139,6 +151,10 @@
   }
 
   function extractDescriptor(video, mirror) {
+    /* 已由 gc-face-engine 接管真实识别；此实现仅作旧接口兼容保留 */
+    if (window.GCFaceEngine && window.GCFaceEngine.isReady()) {
+      return window.GCFaceEngine.descriptor(video);
+    }
     var vw = video.videoWidth, vh = video.videoHeight;
     if (!vw || !vh) return null;
     var ctx = ensureCanvas();
@@ -382,6 +398,8 @@
       '<div class="gcf-ring"></div>' +
       '<div class="gcf-arrow up">▲</div>' +
       '<div class="gcf-arrow down">▼</div>' +
+      '<div class="gcf-arrow left">◀</div>' +
+      '<div class="gcf-arrow right">▶</div>' +
       '<div class="gcf-progress"><i></i></div>' +
       '<div class="gcf-bubble">正在启动摄像头…</div>' +
       '<div class="gcf-scanlayer"><div class="gcf-scanline"></div></div>' +
@@ -389,7 +407,7 @@
     panel.appendChild(stage);
 
     var steps = el('div', 'gcf-steps');
-    for (var i = 0; i < STAGES.length; i++) steps.appendChild(el('i'));
+    for (var i = 0; i < 5; i++) steps.appendChild(el('i'));
     panel.appendChild(steps);
 
     var bubble = stage.querySelector('.gcf-bubble');
@@ -398,18 +416,9 @@
     var video = stage.querySelector('video');
 
     var voiceRow = el('div', 'gcf-row');
-    var voiceBtn = el('button', 'gcf-btn ghost', '🔊 语音提示：开');
-    voiceBtn.type = 'button';
-    voiceBtn.style.fontSize = '13px';
-    voiceBtn.onclick = function () {
-      voiceOn = !voiceOn;
-      voiceBtn.textContent = voiceOn ? '🔊 语音提示：开' : '🔇 语音提示：关';
-      if (!voiceOn) stopSpeak(); else if (bubble.textContent) speak(bubble.textContent);
-    };
-    var cancelBtn = el('button', 'gcf-btn ghost', '取消');
+    var cancelBtn = el('button', 'gcf-btn ghost', '取消绑定');
     cancelBtn.type = 'button';
     cancelBtn.style.fontSize = '13px';
-    voiceRow.appendChild(voiceBtn);
     voiceRow.appendChild(cancelBtn);
     panel.appendChild(voiceRow);
 
@@ -424,13 +433,13 @@
     got.mask.addEventListener('click', function (e) { if (e.target === got.mask) abort(''); });
 
     function setStage(idx) {
-      var s = STAGES[idx];
+      var s = STAGES[idx] || STAGES[STAGES.length - 1];
       stage.setAttribute('data-dir', s.dir);
       bubble.textContent = s.tip;
-      speak(s.say);
-      bar.style.width = Math.round(((idx + 0.4) / STAGES.length) * 100) + '%';
+      bar.style.width = Math.round((idx / (STAGES.length - 1)) * 100) + '%';
+      var filled = Math.round((idx / (STAGES.length - 1)) * dots.length);
       for (var k = 0; k < dots.length; k++) {
-        dots[k].className = k < idx ? 'done' : (k === idx ? 'on' : '');
+        dots[k].className = k < filled ? 'done' : (k === filled ? 'on' : '');
       }
     }
 
@@ -440,35 +449,53 @@
       return waitVideoReady(video);
     }).then(function () {
       if (aborted) return null;
-      bubble.textContent = '摄像头已就绪，请将面部放入圆圈内';
-      speak('摄像头已就绪，请将面部放入圆圈内');
-
-      var idx = 0;
+      bubble.textContent = '摄像头已就绪，正在加载人脸模型…';
+      var E = window.GCFaceEngine;
+      if (!E) throw new Error('人脸识别引擎未加载，请刷新页面重试');
+      return E.load().then(function () { return E; });
+    }).then(function (E) {
+      if (aborted || !E) return null;
+      var idx = 0, hits = 0;
       return new Promise(function (resolve) {
-        function runStage() {
+        function schedule(ms) { setTimeout(step, ms || 160); }
+        function step() {
           if (aborted) { resolve(null); return; }
           if (idx >= STAGES.length) { resolve('done'); return; }
-          setStage(idx);
-          var t0 = Date.now();
-          var dur = STAGES[idx].ms;
-          var frameTimer = setInterval(function () {
-            if (aborted) { clearInterval(frameTimer); return; }
-            if (Date.now() - t0 >= dur) {
-              clearInterval(frameTimer);
-              idx++;
-              setTimeout(runStage, 60);
-              return;
+          var cur = STAGES[idx];
+          E.detect(video).then(function (r) {
+            if (aborted) { resolve(null); return; }
+            if (!r) {
+              hits = 0;
+              bubble.textContent = '没有检测到人脸，请把脸放进圆圈并靠近一些';
+              return schedule(320);
             }
-            var d = extractDescriptor(video, false);
-            if (d) samples.push(d);
-          }, 140);
+            if (r.descriptor && samples.length < 120) samples.push(r.descriptor);
+            if (E.matchDir(cur.dir, r.pose, E.TH)) {
+              hits++;
+              if (hits >= (cur.need || 1)) {
+                hits = 0;
+                idx++;
+                if (idx >= STAGES.length) { resolve('done'); return; }
+                setStage(idx);
+                return schedule(240);
+              }
+              bubble.textContent = cur.tip + '（' + hits + '/' + (cur.need || 1) + '）';
+            } else {
+              hits = 0;
+              bubble.textContent = cur.tip;
+            }
+            schedule(150);
+          }).catch(function () { schedule(360); });
         }
-        runStage();
+        setStage(0);
+        schedule(420);
       });
     }).then(function (res) {
       if (aborted || res !== 'done') { if (!aborted) closeMask(got.mask); return null; }
       bar.style.width = '100%';
       bubble.textContent = '正在生成人脸模板…';
+      try { stage.setAttribute('data-dir', 'done'); } catch (e) {}
+      playScanSuccess(stage, function () {});
 
       if (samples.length < 5) {
         closeMask(got.mask);
@@ -545,7 +572,7 @@
           var row = el('div', 'gcf-face-row');
           var ico = el('div', 'gcf-face-thumb');
           ico.style.cssText = 'display:flex;align-items:center;justify-content:center;font-size:19px;color:var(--gc-accent)';
-          ico.textContent = '☺';
+          ico.innerHTML = '<span class="gcf-face-svg-wrap"><svg class="gcf-face-svg" viewBox="0 0 32 32" width="19" height="19" aria-hidden="true"><defs><radialGradient id="gcfFaceBg" cx="34%" cy="26%" r="78%"><stop offset="0%" stop-color="currentColor" stop-opacity=".30"/><stop offset="60%" stop-color="currentColor" stop-opacity=".12"/><stop offset="100%" stop-color="currentColor" stop-opacity=".04"/></radialGradient></defs><circle cx="16" cy="16" r="13.1" fill="url(#gcfFaceBg)" stroke="currentColor" stroke-opacity=".55" stroke-width="1.15"/><circle cx="11.5" cy="13.7" r="1.4" fill="currentColor"/><circle cx="20.5" cy="13.7" r="1.4" fill="currentColor"/><path d="M11.2 19.5c1.25 1.95 3 2.95 4.8 2.95s3.55-1 4.8-2.95" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/><path d="M7.7 11.6c.55-3.05 2.85-5.1 6.15-5.5" fill="none" stroke="#ffffff" stroke-opacity=".6" stroke-width="1.35" stroke-linecap="round"/><path d="M10.8 26.6c1.55-1.4 3.3-2.1 5.2-2.1s3.65.7 5.2 2.1" fill="none" stroke="currentColor" stroke-opacity=".32" stroke-width="1.1" stroke-linecap="round"/></svg></span>';
           row.appendChild(ico);
           var meta = el('div', 'gcf-face-meta');
           meta.appendChild(el('div', 'gcf-face-name', f.label || '人脸'));
@@ -694,7 +721,7 @@
     var card = el('div', 'gcf-done-card');
     card.innerHTML =
       '<div class="gcf-done-ico">✈</div>' +
-      '<div class="gcf-done-title">人脸验证通过</div>' +
+      '<div class="gcf-done-title">登录成功</div>' +
       '<p class="gcf-done-text">' + WELCOME_TEXT + '</p>';
     if (meta) {
       var m = el('div', 'gcf-done-meta');
@@ -710,10 +737,9 @@
     go.type = 'button';
     go.onclick = function () {
       closeMask(got.mask);
-      window.location.reload();
+      refreshEntry();
     };
     panel.appendChild(go);
-    speak(WELCOME_TEXT);
   }
 
   /* =====================================================================
@@ -899,20 +925,26 @@
         return waitVideoReady(video);
       }).then(function () {
         bubble.textContent = '请正视摄像头，保持不动';
-        speak('请正视摄像头，保持不动');
         bar.style.width = '25%';
-        return new Promise(function (resolve) {
-          var frames = [];
-          var t0 = Date.now();
-          var timer = setInterval(function () {
-            var d = extractDescriptor(video, false);
-            if (d) frames.push(d);
-            bar.style.width = Math.min(92, 25 + (Date.now() - t0) / 22) + '%';
-            if (Date.now() - t0 >= 1400) {
-              clearInterval(timer);
-              resolve(frames);
+        var E = window.GCFaceEngine;
+        if (!E) throw new Error('人脸识别引擎未加载，请刷新页面重试');
+        return E.load().then(function () {
+          return new Promise(function (resolve) {
+            var frames = [];
+            var t0 = Date.now();
+            function grab() {
+              var el2 = Date.now() - t0;
+              if (el2 >= 6000 || (el2 >= 1500 && frames.length >= 4)) { resolve(frames); return; }
+              E.detect(video).then(function (r) {
+                if (r && r.descriptor) frames.push(r.descriptor);
+                bar.style.width = Math.min(92, 25 + (Date.now() - t0) / 22) + '%';
+                if (r) bubble.textContent = '已识别到人脸，正在比对…';
+                else bubble.textContent = '请正视摄像头，保持不动';
+                setTimeout(grab, 120);
+              }).catch(function () { setTimeout(grab, 220); });
             }
-          }, 120);
+            grab();
+          });
         });
       }).then(function (frames) {
         bar.style.width = '100%';
@@ -925,7 +957,6 @@
         if (r && r.ok) {
           setToken(r.token);
           bubble.textContent = '验证通过';
-          speak('验证通过');
           playScanSuccess(stage, function () {
             setTimeout(function () {
               closeCamera();
@@ -959,7 +990,7 @@
     closeCamera();
     setToken('');
     try { ldel('gc_acct_profile'); } catch (e) {}
-    speak(reason || '验证未通过，已退出登录');
+
     closeMask(activeMask);
     var got = makeMask();
     activeMask = got.mask;
@@ -1015,7 +1046,7 @@
     entry.id = 'gcfMyEntry';
     entry.style.display = loggedIn() ? '' : 'none';
     entry.innerHTML =
-      '<div class="gcf-entry-ico">☺</div>' +
+      '<div class="gcf-entry-ico"><span class="gcf-face-svg-wrap"><svg class="gcf-face-svg" viewBox="0 0 32 32" width="19" height="19" aria-hidden="true"><defs><radialGradient id="gcfFaceBg" cx="34%" cy="26%" r="78%"><stop offset="0%" stop-color="currentColor" stop-opacity=".30"/><stop offset="60%" stop-color="currentColor" stop-opacity=".12"/><stop offset="100%" stop-color="currentColor" stop-opacity=".04"/></radialGradient></defs><circle cx="16" cy="16" r="13.1" fill="url(#gcfFaceBg)" stroke="currentColor" stroke-opacity=".55" stroke-width="1.15"/><circle cx="11.5" cy="13.7" r="1.4" fill="currentColor"/><circle cx="20.5" cy="13.7" r="1.4" fill="currentColor"/><path d="M11.2 19.5c1.25 1.95 3 2.95 4.8 2.95s3.55-1 4.8-2.95" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/><path d="M7.7 11.6c.55-3.05 2.85-5.1 6.15-5.5" fill="none" stroke="#ffffff" stroke-opacity=".6" stroke-width="1.35" stroke-linecap="round"/><path d="M10.8 26.6c1.55-1.4 3.3-2.1 5.2-2.1s3.65.7 5.2 2.1" fill="none" stroke="currentColor" stroke-opacity=".32" stroke-width="1.1" stroke-linecap="round"/></svg></span></div>' +
       '<div class="gcf-entry-main">' +
       '  <div class="gcf-entry-t">绑定人脸快速登录</div>' +
       '  <div class="gcf-entry-d">还未绑定人脸 · 绑定后可在本设备直接扫脸登录</div>' +
@@ -1042,7 +1073,7 @@
     var btn = el('button', 'gcf-scan-btn');
     btn.id = 'gcfScanBtn';
     btn.type = 'button';
-    btn.innerHTML = '<span class="gcf-face-glyph">☺</span> 扫脸登录（已登记设备免验证码）';
+    btn.innerHTML = '<span class="gcf-face-glyph"><span class="gcf-face-svg-wrap"><svg class="gcf-face-svg" viewBox="0 0 32 32" width="19" height="19" aria-hidden="true"><defs><radialGradient id="gcfFaceBg" cx="34%" cy="26%" r="78%"><stop offset="0%" stop-color="currentColor" stop-opacity=".30"/><stop offset="60%" stop-color="currentColor" stop-opacity=".12"/><stop offset="100%" stop-color="currentColor" stop-opacity=".04"/></radialGradient></defs><circle cx="16" cy="16" r="13.1" fill="url(#gcfFaceBg)" stroke="currentColor" stroke-opacity=".55" stroke-width="1.15"/><circle cx="11.5" cy="13.7" r="1.4" fill="currentColor"/><circle cx="20.5" cy="13.7" r="1.4" fill="currentColor"/><path d="M11.2 19.5c1.25 1.95 3 2.95 4.8 2.95s3.55-1 4.8-2.95" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/><path d="M7.7 11.6c.55-3.05 2.85-5.1 6.15-5.5" fill="none" stroke="#ffffff" stroke-opacity=".6" stroke-width="1.35" stroke-linecap="round"/><path d="M10.8 26.6c1.55-1.4 3.3-2.1 5.2-2.1s3.65.7 5.2 2.1" fill="none" stroke="currentColor" stroke-opacity=".32" stroke-width="1.1" stroke-linecap="round"/></svg></span></span> 扫脸登录（已登记设备免验证码）';
     btn.onclick = function () {
       // 关闭账户弹窗，进入扫脸流程
       var mask = document.getElementById('gcAcctMask');

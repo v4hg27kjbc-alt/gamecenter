@@ -522,3 +522,48 @@
   .gcf-plane, .gcf-scanline, .gcf-ring::after, .gcf-arrow.up,
   .gcf-arrow.down, .gcf-spinner { animation: none !important; }
 }
+
+
+/* =====================================================================
+   v4.0 真实人脸识别：左右头姿指示 + 完成态（追加，不覆盖原有规则）
+   ===================================================================== */
+.gcf-stage .gcf-ring {
+  transition: transform .44s cubic-bezier(.22, .8, .28, 1),
+              border-color .3s ease, box-shadow .3s ease;
+}
+.gcf-stage[data-dir="left"] .gcf-ring  { transform: translate(-72%, -50%) scale(.94); border-color: var(--gc-accent); }
+.gcf-stage[data-dir="right"] .gcf-ring { transform: translate(-28%, -50%) scale(.94); border-color: var(--gc-accent); }
+
+.gcf-stage .gcf-arrow.left,
+.gcf-stage .gcf-arrow.right {
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+  animation: none;
+  opacity: .32;
+  transition: opacity .26s ease, color .26s ease, transform .26s ease;
+}
+.gcf-stage .gcf-arrow.left  { left: 3%; }
+.gcf-stage .gcf-arrow.right { right: 3%; }
+.gcf-stage[data-dir="left"] .gcf-arrow.left,
+.gcf-stage[data-dir="right"] .gcf-arrow.right {
+  opacity: 1;
+  color: var(--gc-accent);
+  transform: translateY(-50%) scale(1.16);
+}
+
+.gcf-stage[data-dir="done"] .gcf-ring {
+  transform: translate(-50%, -50%) scale(1.06);
+  border-color: var(--gc-ok-fg);
+  box-shadow: 0 0 0 1px var(--gc-ok-fg) inset, 0 0 28px -8px var(--gc-ok-fg);
+}
+.gcf-stage[data-dir="done"] .gcf-scanline { animation-duration: .48s; }
+
+.gcf-face-svg-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .28));
+}
+.gcf-face-svg { display: block; }
+.gcf-entry-ico .gcf-face-svg, .gcf-scan-btn .gcf-face-svg { color: var(--gc-accent, currentColor); }

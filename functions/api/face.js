@@ -31,7 +31,7 @@
 
 const KV_NAMES = ['SMS_KV', 'NEWS_KV', 'AI_RATE_KV'];
 const MAX_FACES = 2;              // 每账户最多两张人脸
-const MATCH_THRESHOLD = 0.90;     // 余弦相似度阈值
+const MATCH_THRESHOLD = 0.78;     // 余弦相似度阈值（适配 face-api 128 维真实特征）
 const DESCRIPTOR_LEN = 128;
 const THUMB_MAX_CHARS = 90000;    // 缩略图上限（约 65KB）
 const ADMIN_LIST_KEY = 'face:admin:v1';
@@ -375,7 +375,7 @@ export async function onRequest(context) {
     // 查重：与已绑人脸过于相似则拒绝，避免同一张脸占两个名额
     for (const f of active) {
       const v = decodeDescriptor(f.descriptor);
-      if (v && cosine(v, desc) >= 0.985) {
+      if (v && cosine(v, desc) >= 0.92) {
         return bad('face_duplicate', '这张人脸已绑定过，请换一张人脸或删除旧记录');
       }
     }
