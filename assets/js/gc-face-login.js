@@ -1,0 +1,1094 @@
+/* =====================================================================
+   gc-face-login.js —— 扫脸登录体系（feat-face-login 实验分支）
+   能力：
+     1. 「我的」面板新增「绑定人脸快速登录」入口 + 绑定向导（连贯动画 +
+        语音式提示，引导看向摄像头并上下转头两次，每账户最多两张人脸）；
+     2. 登录页提供「扫脸登录」：已登记设备直接扫脸；未登记设备走手机号
+        验证码验证，通过后该设备记入可直登列表；
+     3. 识别成功播放「从上往下」的验证扫描动画 → 欢迎文案 → 飞机划过 →
+        结束弹窗；识别失败直接登出。
+   依赖：/api/face（functions/api/face.js）、/api/sms-verify、/api/sms-check
+   说明：人脸特征在前端本地提取（128 维），只上传向量 + 缩略图，
+         不上传原始视频流；特征与缩略图均只存服务端 KV。
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  /* ---------------- 常量 ---------------- */
+  var API_FACE = '/api/face';
+  var API_SMS = '/api/sms-verify';
+  var TK = 'gc_acct_token';          // 与 gc-account.js 共用的登录令牌键
+  var K_DID = 'gc_face_device_id';
+  var K_DKEY = 'gc_face_device_key';
+  var MAX_FACES = 2;
+  var WELCOME_TEXT = '欢迎继续使用，快去探索民航科技收藏馆吧。';
+
+  /* 绑定向导阶段：看向摄像头 + 上下转头两次 */
+  var STAGES = [
+    { dir: 'center', tip: '请正视摄像头，保持自然表情', say: '请正视摄像头，保持自然表情', ms: 2000 },
+    { dir: 'up', tip: '请慢慢抬头，看向上方', say: '请慢慢抬头，看向上方', ms: 1800 },
+    { dir: 'down', tip: '请慢慢低头，看向下方', say: '请慢慢低头，看向下方', ms: 1800 },
+    { dir: 'center', tip: '回到正中，继续看向摄像头', say: '回到正中，继续看向摄像头', ms: 1700 },
+    { dir: 'up', tip: '第二次，请慢慢抬头', say: '第二次，请慢慢抬头', ms: 1700 },
+    { dir: 'down', tip: '第二次，请慢慢低头', say: '第二次，请慢慢低头', ms: 1700 },
+    { dir: 'center', tip: '采集完成，正在生成人脸模板', say: '采集完成，正在生成人脸模板', ms: 1200 }
+  ];
+
+  /* ---------------- 小工具 ---------------- */
+  function ls(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function lset(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function ldel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+  function token() { return ls(TK); }
+  function setToken(t) { if (t) lset(TK, t); else ldel(TK); }
+
+  function randHex(n) {
+    var s = '';
+    var arr = new Uint8Array(n);
+    (window.crypto || window.msCrypto).getRandomValues(arr);
+    for (var i = 0; i < n; i++) s += arr[i].toString(16).padStart(2, '0');
+    return s;
+  }
+
+  /* 设备唯一标识（localStorage 持久化，清除浏览器数据后视为新设备） */
+  function deviceId() {
+    var id = ls(K_DID);
+    if (!id || !/^[A-Za-z0-9_\-]{8,64}$/.test(id)) {
+      id = 'D' + Date.now().toString(36) + randHex(6);
+      lset(K_DID, id);
+    }
+    return id;
+  }
+  function deviceKey() { return ls(K_DKEY); }
+
+  function el(tag, cls, html) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html;
+    return e;
+  }
+
+  function maskPhone(p) {
+    p = String(p || '');
+    return p.length >= 7 ? p.slice(0, 3) + '****' + p.slice(-4) : p;
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '';
+    try {
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      var p = function (n) { return n < 10 ? '0' + n : '' + n; };
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
+        ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    } catch (e) { return ''; }
+  }
+
+  /* ---------------- 后端调用 ---------------- */
+  function api(action, payload, withToken) {
+    var body = Object.assign({ action: action, deviceId: deviceId() }, payload || {});
+    if (withToken && token() && !body.token) body.token = token();
+    return fetch(API_FACE + '?action=' + encodeURIComponent(action), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: 'bad_response', hint: '网络异常，请稍后重试' }; });
+    }).catch(function () {
+      return { ok: false, error: 'network', hint: '网络连接失败，请检查网络后重试' };
+    });
+  }
+
+  /* ---------------- 语音式提示 ---------------- */
+  var voiceOn = true;
+  var lastSpoken = '';
+  function speak(text) {
+    if (!voiceOn || !text || text === lastSpoken) return;
+    if (!('speechSynthesis' in window)) return;
+    lastSpoken = text;
+    try {
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = 'zh-CN';
+      u.rate = 1.05;
+      u.pitch = 1.0;
+      u.volume = 1;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+  function stopSpeak() {
+    lastSpoken = '';
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+  }
+
+  /* ---------------- 人脸特征提取（128 维） ----------------
+     步骤：取画面中心偏上的方形人脸区域 → 缩放 64×64 → 灰度
+           → 亮度均值/方差归一（抗曝光差异）
+           → 8×8 网格亮度均值（64 维）
+           → 8×8 网格梯度能量（64 维）
+           → 去均值 + L2 归一化 → 余弦相似度可比较          */
+  var workCanvas = null, workCtx = null;
+  function ensureCanvas() {
+    if (!workCanvas) {
+      workCanvas = document.createElement('canvas');
+      workCanvas.width = 64;
+      workCanvas.height = 64;
+      workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+    }
+    return workCtx;
+  }
+
+  function extractDescriptor(video, mirror) {
+    var vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return null;
+    var ctx = ensureCanvas();
+    if (!ctx) return null;
+
+    var side = Math.min(vw, vh);
+    var box = Math.round(side * 0.62);
+    var sx = Math.round((vw - box) / 2);
+    var sy = Math.round((vh - box) / 2 - side * 0.06);
+    if (sy < 0) sy = 0;
+    if (sx + box > vw) sx = vw - box;
+    if (sy + box > vh) sy = vh - box;
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (mirror) { ctx.translate(64, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(video, sx, sy, box, box, 0, 0, 64, 64);
+    ctx.restore();
+
+    var data;
+    try { data = ctx.getImageData(0, 0, 64, 64).data; } catch (e) { return null; }
+
+    var N = 64 * 64;
+    var gray = new Float64Array(N);
+    var sum = 0;
+    for (var i = 0, p = 0; i < N; i++, p += 4) {
+      var g = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+      gray[i] = g;
+      sum += g;
+    }
+    var mean = sum / N;
+    var varSum = 0;
+    for (i = 0; i < N; i++) { var d = gray[i] - mean; varSum += d * d; }
+    var std = Math.sqrt(varSum / N) || 1;
+
+    // 归一化后落在 0..1
+    var norm = new Float64Array(N);
+    for (i = 0; i < N; i++) {
+      var v = (gray[i] - mean) / std;
+      norm[i] = Math.max(0, Math.min(1, (v + 2) / 4));
+    }
+
+    var CELL = 8, GRID = 8;
+    var feat = new Float64Array(128);
+
+    // 1) 网格亮度均值
+    for (var gy = 0; gy < GRID; gy++) {
+      for (var gx = 0; gx < GRID; gx++) {
+        var acc = 0;
+        for (var yy = 0; yy < CELL; yy++) {
+          var rowBase = (gy * CELL + yy) * 64 + gx * CELL;
+          for (var xx = 0; xx < CELL; xx++) acc += norm[rowBase + xx];
+        }
+        feat[gy * GRID + gx] = acc / (CELL * CELL);
+      }
+    }
+
+    // 2) 网格梯度能量
+    var gradTotal = 0;
+    var grads = new Float64Array(GRID * GRID);
+    for (gy = 0; gy < GRID; gy++) {
+      for (gx = 0; gx < GRID; gx++) {
+        var e = 0;
+        for (yy = 0; yy < CELL; yy++) {
+          for (xx = 0; xx < CELL; xx++) {
+            var cy = gy * CELL + yy, cx = gx * CELL + xx;
+            var idx = cy * 64 + cx;
+            var gl = cx > 0 ? norm[idx - 1] : norm[idx];
+            var gr = cx < 63 ? norm[idx + 1] : norm[idx];
+            var gu = cy > 0 ? norm[idx - 64] : norm[idx];
+            var gd = cy < 63 ? norm[idx + 64] : norm[idx];
+            e += Math.abs(gr - gl) + Math.abs(gd - gu);
+          }
+        }
+        grads[gy * GRID + gx] = e / (CELL * CELL);
+        gradTotal += e;
+      }
+    }
+    var gMax = (gradTotal / (GRID * GRID)) || 1;
+    for (i = 0; i < 64; i++) feat[64 + i] = Math.min(1, grads[i] / (gMax * 3));
+
+    // 去均值 + L2 归一化
+    var m2 = 0;
+    for (i = 0; i < 128; i++) m2 += feat[i];
+    m2 /= 128;
+    var sq = 0;
+    for (i = 0; i < 128; i++) { feat[i] -= m2; sq += feat[i] * feat[i]; }
+    var n2 = Math.sqrt(sq);
+    if (!n2 || !isFinite(n2)) return null;
+    var out = new Array(128);
+    for (i = 0; i < 128; i++) out[i] = feat[i] / n2;
+    return out;
+  }
+
+  function avgDescriptor(list) {
+    if (!list.length) return null;
+    // 先取质心，剔除偏离过大的样本，再重新平均
+    var centroid = new Array(128).fill(0);
+    list.forEach(function (v) { for (var i = 0; i < 128; i++) centroid[i] += v[i] / list.length; });
+    var keep = list.filter(function (v) { return cosine(v, centroid) >= 0.55; });
+    if (!keep.length) keep = list;
+    var avg = new Array(128).fill(0);
+    keep.forEach(function (v) { for (var i = 0; i < 128; i++) avg[i] += v[i] / keep.length; });
+    var sq = 0;
+    for (var i = 0; i < 128; i++) sq += avg[i] * avg[i];
+    var n = Math.sqrt(sq) || 1;
+    for (i = 0; i < 128; i++) avg[i] /= n;
+    return avg;
+  }
+
+  function cosine(a, b) {
+    if (!a || !b || a.length !== b.length) return -1;
+    var dot = 0;
+    for (var i = 0; i < a.length; i++) dot += a[i] * b[i];
+    return dot;
+  }
+
+  /* ---------------- 摄像头 ---------------- */
+  var camStream = null;
+
+  function openCamera(videoEl) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return Promise.reject(new Error('当前浏览器不支持摄像头调用'));
+    }
+    return navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 720 } },
+      audio: false
+    }).then(function (stream) {
+      camStream = stream;
+      videoEl.srcObject = stream;
+      videoEl.setAttribute('playsinline', '');
+      videoEl.muted = true;
+      return videoEl.play().then(function () { return stream; }).catch(function () { return stream; });
+    });
+  }
+
+  function closeCamera() {
+    stopSpeak();
+    if (camStream) {
+      try { camStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      camStream = null;
+    }
+  }
+
+  function waitVideoReady(videoEl) {
+    return new Promise(function (resolve) {
+      var tries = 0;
+      var timer = setInterval(function () {
+        tries++;
+        if (videoEl.videoWidth > 0 || tries > 40) { clearInterval(timer); resolve(); }
+      }, 100);
+    });
+  }
+
+  function captureThumb(videoEl) {
+    try {
+      var vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+      if (!vw || !vh) return '';
+      var side = Math.min(vw, vh);
+      var box = Math.round(side * 0.72);
+      var sx = Math.round((vw - box) / 2);
+      var sy = Math.round((vh - box) / 2 - side * 0.05);
+      if (sy < 0) sy = 0;
+      var c = document.createElement('canvas');
+      c.width = 220; c.height = 220;
+      var ctx = c.getContext('2d');
+      ctx.translate(220, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(videoEl, sx, sy, box, box, 0, 0, 220, 220);
+      return c.toDataURL('image/jpeg', 0.72);
+    } catch (e) { return ''; }
+  }
+
+  /* ---------------- 通用遮罩 ---------------- */
+  var activeMask = null;
+
+  function makeMask(panelCls) {
+    var mask = el('div', 'gcf-mask' + (panelCls ? ' ' + panelCls : ''));
+    var panel = el('div', 'gcf-panel');
+    mask.appendChild(panel);
+    document.body.appendChild(mask);
+    requestAnimationFrame(function () { mask.classList.add('show'); });
+    return { mask: mask, panel: panel };
+  }
+
+  function closeMask(mask) {
+    if (!mask || !mask.parentNode) return;
+    mask.classList.remove('show');
+    setTimeout(function () { if (mask.parentNode) mask.parentNode.removeChild(mask); }, 220);
+    closeCamera();
+    if (activeMask === mask) activeMask = null;
+  }
+
+  function head(panel, title, sub) {
+    var h = el('div', 'gcf-head');
+    h.appendChild(el('div', 'gcf-title', '<span class="gcf-ico">◈</span>' + title));
+    var btn = el('button', 'gcf-close', '&#10005;');
+    btn.type = 'button';
+    h.appendChild(btn);
+    panel.appendChild(h);
+    if (sub) panel.appendChild(el('p', 'gcf-sub', sub));
+    return btn;
+  }
+
+  function toast(msg, kind) {
+    var t = document.getElementById('gcf-toast');
+    if (!t) {
+      t = el('div', 'gcf-bubble');
+      t.id = 'gcf-toast';
+      t.style.cssText = 'position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:9999;max-width:86vw;';
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.style.color = kind === 'err' ? 'var(--gc-danger-fg)' : (kind === 'ok' ? 'var(--gc-ok-fg)' : '');
+    t.style.opacity = '1';
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function () { t.style.opacity = '0'; }, 2600);
+  }
+
+  /* =====================================================================
+     一、绑定向导
+     ===================================================================== */
+  function openBindWizard() {
+    if (!token()) { toast('请先登录后再绑定人脸', 'err'); return; }
+    stopSpeak();
+    closeMask(activeMask);
+
+    var got = makeMask();
+    activeMask = got.mask;
+    var panel = got.panel;
+
+    var closeBtn = head(panel, '绑定人脸快速登录',
+      '接下来会引导您看向摄像头并上下转头两次，全程约 10 秒。' +
+      '采集的人脸特征仅存于本账号，不会上传原始视频。');
+
+    var stage = el('div', 'gcf-stage');
+    stage.setAttribute('data-dir', 'center');
+    stage.innerHTML =
+      '<video class="gcf-video" playsinline muted autoplay></video>' +
+      '<div class="gcf-vignette"></div>' +
+      '<div class="gcf-ring"></div>' +
+      '<div class="gcf-arrow up">▲</div>' +
+      '<div class="gcf-arrow down">▼</div>' +
+      '<div class="gcf-progress"><i></i></div>' +
+      '<div class="gcf-bubble">正在启动摄像头…</div>' +
+      '<div class="gcf-scanlayer"><div class="gcf-scanline"></div></div>' +
+      '<div class="gcf-stamp">✓</div>';
+    panel.appendChild(stage);
+
+    var steps = el('div', 'gcf-steps');
+    for (var i = 0; i < STAGES.length; i++) steps.appendChild(el('i'));
+    panel.appendChild(steps);
+
+    var bubble = stage.querySelector('.gcf-bubble');
+    var bar = stage.querySelector('.gcf-progress i');
+    var dots = steps.querySelectorAll('i');
+    var video = stage.querySelector('video');
+
+    var voiceRow = el('div', 'gcf-row');
+    var voiceBtn = el('button', 'gcf-btn ghost', '🔊 语音提示：开');
+    voiceBtn.type = 'button';
+    voiceBtn.style.fontSize = '13px';
+    voiceBtn.onclick = function () {
+      voiceOn = !voiceOn;
+      voiceBtn.textContent = voiceOn ? '🔊 语音提示：开' : '🔇 语音提示：关';
+      if (!voiceOn) stopSpeak(); else if (bubble.textContent) speak(bubble.textContent);
+    };
+    var cancelBtn = el('button', 'gcf-btn ghost', '取消');
+    cancelBtn.type = 'button';
+    cancelBtn.style.fontSize = '13px';
+    voiceRow.appendChild(voiceBtn);
+    voiceRow.appendChild(cancelBtn);
+    panel.appendChild(voiceRow);
+
+    var aborted = false;
+    function abort(msg) {
+      aborted = true;
+      closeMask(got.mask);
+      if (msg) toast(msg, 'err');
+    }
+    closeBtn.onclick = function () { abort(''); };
+    cancelBtn.onclick = function () { abort(''); };
+    got.mask.addEventListener('click', function (e) { if (e.target === got.mask) abort(''); });
+
+    function setStage(idx) {
+      var s = STAGES[idx];
+      stage.setAttribute('data-dir', s.dir);
+      bubble.textContent = s.tip;
+      speak(s.say);
+      bar.style.width = Math.round(((idx + 0.4) / STAGES.length) * 100) + '%';
+      for (var k = 0; k < dots.length; k++) {
+        dots[k].className = k < idx ? 'done' : (k === idx ? 'on' : '');
+      }
+    }
+
+    var samples = [];
+
+    openCamera(video).then(function () {
+      return waitVideoReady(video);
+    }).then(function () {
+      if (aborted) return null;
+      bubble.textContent = '摄像头已就绪，请将面部放入圆圈内';
+      speak('摄像头已就绪，请将面部放入圆圈内');
+
+      var idx = 0;
+      return new Promise(function (resolve) {
+        function runStage() {
+          if (aborted) { resolve(null); return; }
+          if (idx >= STAGES.length) { resolve('done'); return; }
+          setStage(idx);
+          var t0 = Date.now();
+          var dur = STAGES[idx].ms;
+          var frameTimer = setInterval(function () {
+            if (aborted) { clearInterval(frameTimer); return; }
+            if (Date.now() - t0 >= dur) {
+              clearInterval(frameTimer);
+              idx++;
+              setTimeout(runStage, 60);
+              return;
+            }
+            var d = extractDescriptor(video, false);
+            if (d) samples.push(d);
+          }, 140);
+        }
+        runStage();
+      });
+    }).then(function (res) {
+      if (aborted || res !== 'done') { if (!aborted) closeMask(got.mask); return null; }
+      bar.style.width = '100%';
+      bubble.textContent = '正在生成人脸模板…';
+
+      if (samples.length < 5) {
+        closeMask(got.mask);
+        toast('采集到的画面太少，请确认光线充足后重试', 'err');
+        return null;
+      }
+      var desc = avgDescriptor(samples);
+      if (!desc) {
+        closeMask(got.mask);
+        toast('人脸特征生成失败，请重试', 'err');
+        return null;
+      }
+      var thumb = captureThumb(video);
+      closeCamera();
+
+      return api('bind', {
+        descriptor: desc,
+        thumb: thumb,
+        label: '人脸 ' + ((bindState.count || 0) + 1),
+        source: 'web-camera',
+        ua: navigator.userAgent
+      }, true).then(function (r) {
+        closeMask(got.mask);
+        if (r && r.ok) {
+          playScanSuccess(stage, function () {});
+          toast('绑定成功，下次可直接扫脸登录', 'ok');
+          refreshEntry();
+          openFaceManager();
+        } else {
+          toast((r && r.hint) || '绑定失败，请重试', 'err');
+        }
+      });
+    }).catch(function (err) {
+      if (aborted) return;
+      var msg = '摄像头启动失败';
+      var name = err && err.name;
+      if (name === 'NotAllowedError') msg = '您拒绝了摄像头权限，请在浏览器设置中允许后重试';
+      else if (name === 'NotFoundError') msg = '未检测到摄像头设备';
+      else if (err && err.message) msg = err.message;
+      closeMask(got.mask);
+      toast(msg, 'err');
+    });
+  }
+
+  /* =====================================================================
+     二、人脸管理面板（列表 / 删除）
+     ===================================================================== */
+  var bindState = { count: 0, faces: [] };
+
+  function openFaceManager() {
+    if (!token()) { toast('请先登录', 'err'); return; }
+    closeMask(activeMask);
+    var got = makeMask();
+    activeMask = got.mask;
+    var panel = got.panel;
+    var closeBtn = head(panel, '人脸快捷登录管理',
+      '每个账户最多绑定 ' + MAX_FACES + ' 张人脸。删除后对应人脸将无法用于登录。');
+    closeBtn.onclick = function () { closeMask(got.mask); };
+
+    var body = el('div', '', '<div class="gcf-loading"><span class="gcf-spinner"></span>正在读取…</div>');
+    panel.appendChild(body);
+
+    function render(r) {
+      body.innerHTML = '';
+      var faces = (r && r.faces) || [];
+      bindState.count = faces.length;
+      bindState.faces = faces;
+
+      if (!faces.length) {
+        body.appendChild(el('div', 'gcf-tip', '还没有绑定人脸。绑定后，在已登录过的设备上可以直接扫脸登录，无需密码或验证码。'));
+      } else {
+        var list = el('div', 'gcf-faces');
+        faces.forEach(function (f) {
+          var row = el('div', 'gcf-face-row');
+          var ico = el('div', 'gcf-face-thumb');
+          ico.style.cssText = 'display:flex;align-items:center;justify-content:center;font-size:19px;color:var(--gc-accent)';
+          ico.textContent = '☺';
+          row.appendChild(ico);
+          var meta = el('div', 'gcf-face-meta');
+          meta.appendChild(el('div', 'gcf-face-name', f.label || '人脸'));
+          meta.appendChild(el('div', 'gcf-face-time',
+            '录入于 ' + fmtTime(f.createdAt) + (f.device && f.device.platform ? ' · ' + f.device.platform : '')));
+          row.appendChild(meta);
+          var del = el('button', 'gcf-face-del', '删除');
+          del.type = 'button';
+          del.onclick = function () {
+            del.disabled = true;
+            api('unbind', { faceId: f.faceId }, true).then(function (res) {
+              if (res && res.ok) {
+                toast('已删除该人脸', 'ok');
+                load();
+                refreshEntry();
+              } else {
+                del.disabled = false;
+                toast((res && res.hint) || '删除失败', 'err');
+              }
+            });
+          };
+          row.appendChild(del);
+          list.appendChild(row);
+        });
+        body.appendChild(list);
+      }
+
+      var addBtn = el('button', 'gcf-btn primary', faces.length >= MAX_FACES
+        ? '已达上限（' + MAX_FACES + '/' + MAX_FACES + '），如需换绑请先删除'
+        : '＋ 绑定新的人脸（' + faces.length + '/' + MAX_FACES + '）');
+      addBtn.type = 'button';
+      addBtn.disabled = faces.length >= MAX_FACES;
+      addBtn.onclick = function () { closeMask(got.mask); openBindWizard(); };
+      body.appendChild(addBtn);
+
+      var devBtn = el('button', 'gcf-btn ghost', '查看可直登设备');
+      devBtn.type = 'button';
+      devBtn.style.marginTop = '10px';
+      devBtn.style.fontSize = '13px';
+      devBtn.onclick = function () { closeMask(got.mask); openDeviceList(); };
+      body.appendChild(devBtn);
+
+      body.appendChild(el('p', 'gcf-tip',
+        '安全说明：人脸特征以加密向量形式保存在服务端，仅用于比对，不保存原始视频；' +
+        '如果有人捡到您已登记的设备，仍可在「我的」中撤销该设备的直登权限。'));
+    }
+
+    function load() {
+      api('list', {}, true).then(function (r) {
+        if (r && r.ok) render(r);
+        else body.innerHTML = '<p class="gcf-tip err">' + ((r && r.hint) || '读取失败，请稍后重试') + '</p>';
+      });
+    }
+    load();
+  }
+
+  /* =====================================================================
+     三、设备列表（可直登设备管理）
+     ===================================================================== */
+  function openDeviceList() {
+    if (!token()) { toast('请先登录', 'err'); return; }
+    closeMask(activeMask);
+    var got = makeMask();
+    activeMask = got.mask;
+    var panel = got.panel;
+    var closeBtn = head(panel, '已登记设备', '这些设备可以免验证码直接扫脸登录。撤销后该设备需重新用手机号验证码验证。');
+    closeBtn.onclick = function () { closeMask(got.mask); };
+
+    var body = el('div', '', '<div class="gcf-loading"><span class="gcf-spinner"></span>正在读取…</div>');
+    panel.appendChild(body);
+
+    api('devices', {}, true).then(function (r) {
+      body.innerHTML = '';
+      var list = (r && r.devices) || [];
+      if (!list.length) {
+        body.appendChild(el('p', 'gcf-tip', '还没有登记的设备。在未登记设备上通过手机号验证码登录后，该设备会自动记入可直登列表。'));
+        return;
+      }
+      var cur = deviceId();
+      list.forEach(function (d) {
+        var row = el('div', 'gcf-face-row');
+        var ico = el('div', 'gcf-face-thumb');
+        ico.style.cssText = 'display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--gc-accent)';
+        ico.textContent = d.platform === 'iOS' ? '📱' : (d.platform === 'macOS' ? '💻' : '🖥');
+        row.appendChild(ico);
+        var meta = el('div', 'gcf-face-meta');
+        meta.appendChild(el('div', 'gcf-face-name',
+          (d.platform || '未知设备') + (d.deviceId === cur ? '（当前设备）' : '')));
+        meta.appendChild(el('div', 'gcf-face-time',
+          '最近登录 ' + (fmtTime(d.lastLoginAt) || '—') + ' · 共 ' + (d.loginCount || 0) + ' 次'));
+        row.appendChild(meta);
+        if (d.status !== 'revoked') {
+          var btn = el('button', 'gcf-face-del', '撤销');
+          btn.type = 'button';
+          btn.onclick = function () {
+            btn.disabled = true;
+            api('revoke-device', { deviceId: d.deviceId }, true).then(function (res) {
+              if (res && res.ok) { toast('已撤销该设备直登权限', 'ok'); openDeviceList(); }
+              else { btn.disabled = false; toast((res && res.hint) || '操作失败', 'err'); }
+            });
+          };
+          row.appendChild(btn);
+        } else {
+          row.appendChild(el('span', 'gcf-face-time', '已撤销'));
+        }
+        body.appendChild(row);
+      });
+    });
+  }
+
+  /* =====================================================================
+     四、识别成功的验证动画 → 欢迎文案 → 飞机划过 → 结束弹窗
+     ===================================================================== */
+  function playScanSuccess(stageEl, done) {
+    if (!stageEl) { done && done(); return; }
+    var layer = stageEl.querySelector('.gcf-scanlayer');
+    var line = stageEl.querySelector('.gcf-scanline');
+    var stamp = stageEl.querySelector('.gcf-stamp');
+    if (layer) layer.classList.add('show');
+    if (line) { line.style.animation = 'none'; void line.offsetWidth; line.style.animation = ''; }
+    setTimeout(function () {
+      if (stamp) stamp.classList.add('show');
+      if (done) done();
+    }, 1150);
+  }
+
+  function flyPlane(cb) {
+    var layer = el('div', 'gcf-plane-layer');
+    var plane = el('div', 'gcf-plane', '✈');
+    layer.appendChild(plane);
+    document.body.appendChild(layer);
+    requestAnimationFrame(function () { layer.classList.add('show'); });
+    setTimeout(function () {
+      if (layer.parentNode) layer.parentNode.removeChild(layer);
+      cb && cb();
+    }, 1900);
+  }
+
+  function showWelcomeDialog(meta) {
+    closeMask(activeMask);
+    var got = makeMask();
+    activeMask = got.mask;
+    var panel = got.panel;
+    panel.style.maxWidth = '400px';
+    panel.innerHTML = '';
+    var card = el('div', 'gcf-done-card');
+    card.innerHTML =
+      '<div class="gcf-done-ico">✈</div>' +
+      '<div class="gcf-done-title">人脸验证通过</div>' +
+      '<p class="gcf-done-text">' + WELCOME_TEXT + '</p>';
+    if (meta) {
+      var m = el('div', 'gcf-done-meta');
+      m.innerHTML =
+        '账号：' + (meta.username || meta.uid || '—') + '<br>' +
+        '登录方式：扫脸登录 · 已登记设备<br>' +
+        '比对相似度：' + (meta.score != null ? (meta.score * 100).toFixed(2) + '%' : '—');
+      card.appendChild(m);
+    }
+    panel.appendChild(card);
+
+    var go = el('button', 'gcf-btn primary', '开始探索');
+    go.type = 'button';
+    go.onclick = function () {
+      closeMask(got.mask);
+      window.location.reload();
+    };
+    panel.appendChild(go);
+    speak(WELCOME_TEXT);
+  }
+
+  /* =====================================================================
+     五、扫脸登录主流程
+     ===================================================================== */
+  function openScanLogin(prefill) {
+    stopSpeak();
+    closeMask(activeMask);
+    var got = makeMask();
+    activeMask = got.mask;
+    var panel = got.panel;
+    var closeBtn = head(panel, '扫脸登录',
+      '已登记的设备可以直接扫脸登录；如果这是第一次在这台设备上登录，需要先用手机号验证码验证一次。');
+    closeBtn.onclick = function () { closeMask(got.mask); };
+
+    var body = el('div', '', '<div class="gcf-loading"><span class="gcf-spinner"></span>正在检查设备状态…</div>');
+    panel.appendChild(body);
+
+    api('status', {}).then(function (st) {
+      body.innerHTML = '';
+      var known = !!(st && st.known);
+      var hasFace = !!(st && st.hasFace);
+
+      if (!known || !hasFace) {
+        // 未登记设备 / 该账号未绑定人脸 → 手机号验证码兜底
+        renderVerify(body, panel, got, st, prefill);
+        return;
+      }
+      renderScan(body, panel, got, st);
+    });
+  }
+
+  /* 未登记设备：手机号验证码验证 */
+  function renderVerify(body, panel, got, st, prefill) {
+    var tip = el('p', 'gcf-tip');
+    tip.innerHTML = st && st.known && !st.hasFace
+      ? '这台设备已登记，但该账号还没有绑定人脸。请先用手机号验证码登录，然后在「我的 → 绑定人脸快速登录」中录入人脸。'
+      : '这台设备是第一次登录，需要先验证手机号。验证通过后，本次设备会记入「可直登设备」，下次就可以直接扫脸了。';
+    body.appendChild(tip);
+
+    var f1 = el('div', 'gcf-field');
+    f1.innerHTML = '<label>手机号</label>';
+    var phoneInput = el('input', 'gcf-input');
+    phoneInput.type = 'tel';
+    phoneInput.maxLength = 11;
+    phoneInput.placeholder = '11 位手机号';
+    if (prefill) phoneInput.value = prefill;
+    f1.appendChild(phoneInput);
+    body.appendChild(f1);
+
+    var f2 = el('div', 'gcf-field');
+    f2.innerHTML = '<label>短信验证码</label>';
+    var row = el('div', 'gcf-code-row');
+    var codeInput = el('input', 'gcf-input');
+    codeInput.type = 'text';
+    codeInput.maxLength = 6;
+    codeInput.placeholder = '6 位验证码';
+    var sendBtn = el('button', 'gcf-btn', '获取验证码');
+    sendBtn.type = 'button';
+    row.appendChild(codeInput);
+    row.appendChild(sendBtn);
+    f2.appendChild(row);
+    body.appendChild(f2);
+
+    var confirmBtn = el('button', 'gcf-btn primary', '验证并登录');
+    confirmBtn.type = 'button';
+    body.appendChild(confirmBtn);
+
+    var msg = el('p', 'gcf-tip');
+    body.appendChild(msg);
+
+    var countdown = 0, timer = null;
+    sendBtn.onclick = function () {
+      var phone = phoneInput.value.trim();
+      if (!/^1[3-9]\d{9}$/.test(phone)) { msg.className = 'gcf-tip err'; msg.textContent = '请输入正确的手机号'; return; }
+      sendBtn.disabled = true;
+      sendBtn.textContent = '发送中…';
+      fetch(API_SMS, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: phone })
+      }).then(function (r) { return r.json().catch(function () { return {}; }); })
+        .then(function (r) {
+          if (r && (r.ok || r.success)) {
+            msg.className = 'gcf-tip ok';
+            msg.textContent = '验证码已发送，请查看短信';
+            countdown = 60;
+            timer = setInterval(function () {
+              countdown--;
+              if (countdown <= 0) {
+                clearInterval(timer);
+                sendBtn.disabled = false;
+                sendBtn.textContent = '重新获取';
+              } else {
+                sendBtn.textContent = countdown + 's';
+              }
+            }, 1000);
+          } else {
+            sendBtn.disabled = false;
+            sendBtn.textContent = '重新获取';
+            msg.className = 'gcf-tip err';
+            msg.textContent = (r && (r.message || r.hint)) || '发送失败，请稍后重试';
+          }
+        }).catch(function () {
+          sendBtn.disabled = false;
+          sendBtn.textContent = '重新获取';
+          msg.className = 'gcf-tip err';
+          msg.textContent = '网络异常，请稍后重试';
+        });
+    };
+
+    confirmBtn.onclick = function () {
+      var phone = phoneInput.value.trim();
+      var code = codeInput.value.trim();
+      if (!/^1[3-9]\d{9}$/.test(phone)) { msg.className = 'gcf-tip err'; msg.textContent = '请输入正确的手机号'; return; }
+      if (!/^\d{4,8}$/.test(code)) { msg.className = 'gcf-tip err'; msg.textContent = '请输入短信验证码'; return; }
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = '验证中…';
+      api('verify-device', { phone: phone, code: code, ua: navigator.userAgent }).then(function (r) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = '验证并登录';
+        if (r && r.ok) {
+          setToken(r.token);
+          if (r.dKey) lset(K_DKEY, r.dKey);
+          if (r.hasFace) {
+            msg.className = 'gcf-tip ok';
+            msg.textContent = '验证通过，正在进入扫脸登录…';
+            setTimeout(function () {
+              closeMask(got.mask);
+              openScanLogin();
+            }, 500);
+          } else {
+            closeMask(got.mask);
+            toast('验证通过，已登录。建议现在绑定人脸，下次可直接扫脸', 'ok');
+            setTimeout(function () { window.location.reload(); }, 900);
+          }
+        } else {
+          msg.className = 'gcf-tip err';
+          msg.textContent = (r && (r.hint || r.error)) || '验证失败';
+        }
+      });
+    };
+  }
+
+  /* 已登记设备：直接扫脸 */
+  function renderScan(body, panel, got, st) {
+    var stage = el('div', 'gcf-stage');
+    stage.setAttribute('data-dir', 'center');
+    stage.innerHTML =
+      '<video class="gcf-video" playsinline muted autoplay></video>' +
+      '<div class="gcf-vignette"></div>' +
+      '<div class="gcf-ring"></div>' +
+      '<div class="gcf-progress"><i></i></div>' +
+      '<div class="gcf-bubble">正在启动摄像头…</div>' +
+      '<div class="gcf-scanlayer"><div class="gcf-scanline"></div></div>' +
+      '<div class="gcf-stamp">✓</div>';
+    body.appendChild(stage);
+
+    var info = el('p', 'gcf-tip', '本设备已登记' + (st && st.phoneMasked ? '（账号 ' + st.phoneMasked + '）' : '') +
+      '，请正视摄像头完成人脸验证。');
+    body.appendChild(info);
+
+    var scanBtn = el('button', 'gcf-btn primary', '开始扫脸验证');
+    scanBtn.type = 'button';
+    scanBtn.style.marginTop = '10px';
+    body.appendChild(scanBtn);
+
+    var tipRow = el('p', 'gcf-tip');
+    body.appendChild(tipRow);
+
+    var video = stage.querySelector('video');
+    var bubble = stage.querySelector('.gcf-bubble');
+    var bar = stage.querySelector('.gcf-progress i');
+    var busy = false;
+
+    scanBtn.onclick = function () {
+      if (busy) return;
+      busy = true;
+      scanBtn.disabled = true;
+      scanBtn.textContent = '验证中…';
+      bubble.textContent = '正在启动摄像头…';
+      openCamera(video).then(function () {
+        return waitVideoReady(video);
+      }).then(function () {
+        bubble.textContent = '请正视摄像头，保持不动';
+        speak('请正视摄像头，保持不动');
+        bar.style.width = '25%';
+        return new Promise(function (resolve) {
+          var frames = [];
+          var t0 = Date.now();
+          var timer = setInterval(function () {
+            var d = extractDescriptor(video, false);
+            if (d) frames.push(d);
+            bar.style.width = Math.min(92, 25 + (Date.now() - t0) / 22) + '%';
+            if (Date.now() - t0 >= 1400) {
+              clearInterval(timer);
+              resolve(frames);
+            }
+          }, 120);
+        });
+      }).then(function (frames) {
+        bar.style.width = '100%';
+        bubble.textContent = '正在比对…';
+        if (!frames || frames.length < 4) throw new Error('未采集到有效画面，请确认光线与摄像头');
+        var desc = avgDescriptor(frames);
+        if (!desc) throw new Error('人脸特征生成失败');
+        return api('login', { descriptor: desc, dKey: deviceKey(), ua: navigator.userAgent });
+      }).then(function (r) {
+        if (r && r.ok) {
+          setToken(r.token);
+          bubble.textContent = '验证通过';
+          speak('验证通过');
+          playScanSuccess(stage, function () {
+            setTimeout(function () {
+              closeCamera();
+              flyPlane(function () { showWelcomeDialog(r.profile || {}); });
+            }, 620);
+          });
+        } else {
+          // 识别失败 → 直接登出
+          doLogout((r && r.hint) || '人脸验证未通过，请重新登录');
+        }
+      }).catch(function (err) {
+        busy = false;
+        scanBtn.disabled = false;
+        scanBtn.textContent = '重新扫脸验证';
+        tipRow.className = 'gcf-tip err';
+        tipRow.textContent = (err && err.message) || '扫脸失败，请重试';
+        bubble.textContent = '请调整后重试';
+      });
+    };
+
+    // 若用户已登录则无需扫脸
+    if (token()) {
+      info.textContent = '您当前已登录。如需测试扫脸登录，请先在「我的」中退出登录。';
+      scanBtn.disabled = true;
+      scanBtn.textContent = '已登录状态';
+    }
+  }
+
+  /* 识别失败：直接登出 */
+  function doLogout(reason) {
+    closeCamera();
+    setToken('');
+    try { ldel('gc_acct_profile'); } catch (e) {}
+    speak(reason || '验证未通过，已退出登录');
+    closeMask(activeMask);
+    var got = makeMask();
+    activeMask = got.mask;
+    var panel = got.panel;
+    panel.innerHTML = '';
+    var card = el('div', 'gcf-done-card');
+    card.innerHTML =
+      '<div class="gcf-done-ico" style="background:var(--gc-danger-bg);color:var(--gc-danger-fg)">!</div>' +
+      '<div class="gcf-done-title">验证未通过</div>' +
+      '<p class="gcf-done-text">' + (reason || '人脸比对未通过，已为您退出登录。') + '</p>';
+    panel.appendChild(card);
+    var again = el('button', 'gcf-btn primary', '重新登录');
+    again.type = 'button';
+    again.onclick = function () { window.location.reload(); };
+    panel.appendChild(again);
+    var back = el('button', 'gcf-btn ghost', '留在此页（未登录状态）');
+    back.type = 'button';
+    back.style.marginTop = '8px';
+    back.style.fontSize = '13px';
+    back.onclick = function () { closeMask(got.mask); };
+    panel.appendChild(back);
+  }
+
+  /* =====================================================================
+     六、页面挂载：「我的」入口 + 登录页扫脸选项
+     ===================================================================== */
+  function loggedIn() { return !!token(); }
+
+  function refreshEntry() {
+    var entry = document.getElementById('gcfMyEntry');
+    if (!entry) return;
+    if (!loggedIn()) { entry.style.display = 'none'; return; }
+    entry.style.display = '';
+    api('list', {}, true).then(function (r) {
+      var n = (r && r.ok && r.count) || 0;
+      var d = entry.querySelector('.gcf-entry-d');
+      var go = entry.querySelector('.gcf-entry-go');
+      if (d) {
+        d.textContent = n > 0
+          ? '已绑定 ' + n + '/' + MAX_FACES + ' 张人脸 · 在已登记设备上可直接扫脸登录'
+          : '还未绑定人脸 · 绑定后可在本设备直接扫脸登录';
+      }
+      if (go) go.textContent = n > 0 ? '管理' : '去绑定';
+    });
+  }
+
+  function mountMyEntry() {
+    var sec = document.getElementById('gcMySec');
+    if (!sec) return;
+    if (document.getElementById('gcfMyEntry')) return;
+
+    var entry = el('div', 'gcf-entry');
+    entry.id = 'gcfMyEntry';
+    entry.style.display = loggedIn() ? '' : 'none';
+    entry.innerHTML =
+      '<div class="gcf-entry-ico">☺</div>' +
+      '<div class="gcf-entry-main">' +
+      '  <div class="gcf-entry-t">绑定人脸快速登录</div>' +
+      '  <div class="gcf-entry-d">还未绑定人脸 · 绑定后可在本设备直接扫脸登录</div>' +
+      '</div>' +
+      '<div class="gcf-entry-go">去绑定</div>';
+
+    entry.onclick = function () {
+      if (!loggedIn()) { toast('请先登录', 'err'); return; }
+      api('list', {}, true).then(function (r) {
+        var n = (r && r.ok && r.count) || 0;
+        if (n > 0) openFaceManager(); else openBindWizard();
+      });
+    };
+
+    sec.appendChild(entry);
+    refreshEntry();
+  }
+
+  function mountLoginButton() {
+    var auth = document.getElementById('gcAcctAuth');
+    if (!auth) return;
+    if (document.getElementById('gcfScanBtn')) return;
+
+    var btn = el('button', 'gcf-scan-btn');
+    btn.id = 'gcfScanBtn';
+    btn.type = 'button';
+    btn.innerHTML = '<span class="gcf-face-glyph">☺</span> 扫脸登录（已登记设备免验证码）';
+    btn.onclick = function () {
+      // 关闭账户弹窗，进入扫脸流程
+      var mask = document.getElementById('gcAcctMask');
+      if (mask) mask.setAttribute('aria-hidden', 'true');
+      var closeBtn = document.getElementById('gcAcctClose');
+      if (closeBtn) { try { closeBtn.click(); } catch (e) {} }
+      openScanLogin();
+    };
+    auth.appendChild(btn);
+  }
+
+  var mountTimer = null;
+  function mountAll() {
+    clearTimeout(mountTimer);
+    mountTimer = setTimeout(function () {
+      mountMyEntry();
+      mountLoginButton();
+    }, 120);
+  }
+
+  function boot() {
+    mountAll();
+    try {
+      var mo = new MutationObserver(function () { mountAll(); });
+      mo.observe(document.body, { childList: true, subtree: true });
+    } catch (e) {}
+    // 登录状态变化时刷新入口文案
+    setInterval(refreshEntry, 6000);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) closeCamera();
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+
+  /* 对外暴露（便于调试与后台联动） */
+  window.GCFaceLogin = {
+    openBind: openBindWizard,
+    openManager: openFaceManager,
+    openScan: openScanLogin,
+    openDevices: openDeviceList,
+    deviceId: deviceId,
+    hasToken: loggedIn
+  };
+})();

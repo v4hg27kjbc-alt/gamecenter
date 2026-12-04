@@ -1,0 +1,524 @@
+/* =====================================================================
+   gc-face-login.css —— 扫脸登录 / 人脸绑定向导 / 识别动画
+   全部配色走 gc-theme-unified.css 的 --gc-* 语义变量，深浅色自动适配。
+   ===================================================================== */
+
+/* ---------- 通用遮罩 ---------- */
+.gcf-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 9900;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: var(--gc-overlay);
+  backdrop-filter: blur(var(--gc-glass-blur, 14px));
+  -webkit-backdrop-filter: blur(var(--gc-glass-blur, 14px));
+}
+.gcf-mask.show { display: flex; }
+
+.gcf-panel {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  max-height: 92vh;
+  overflow: auto;
+  background: var(--gc-surface-solid);
+  color: var(--gc-text);
+  border: 1px solid var(--gc-border);
+  border-radius: 20px;
+  box-shadow: var(--gc-shadow-lg);
+  padding: 22px 20px 20px;
+  animation: gcf-panel-in .34s cubic-bezier(.2, .9, .3, 1);
+}
+@keyframes gcf-panel-in {
+  from { opacity: 0; transform: translateY(14px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
+
+.gcf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.gcf-title {
+  font-size: 16.5px;
+  font-weight: 700;
+  color: var(--gc-text-strong);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gcf-title .gcf-ico {
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  background: var(--gc-brand-grad);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 14px;
+}
+.gcf-close {
+  border: 0;
+  background: transparent;
+  color: var(--gc-text-dim);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+.gcf-close:hover { background: var(--gc-surface-3); color: var(--gc-text-strong); }
+
+.gcf-sub {
+  font-size: 12.5px;
+  color: var(--gc-text-dim);
+  line-height: 1.65;
+  margin: 0 0 14px;
+}
+
+/* ---------- 摄像头舞台 ---------- */
+.gcf-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 18px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 45%, var(--gc-surface-3), var(--gc-surface-solid));
+  border: 1px solid var(--gc-border);
+  isolation: isolate;
+}
+.gcf-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1); /* 镜像，符合照镜子直觉 */
+  display: block;
+}
+
+/* 暗角聚焦 */
+.gcf-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 62% 74% at 50% 46%, transparent 58%, var(--gc-overlay) 100%);
+}
+
+/* 椭圆人脸引导圈 */
+.gcf-ring {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 58%;
+  height: 74%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid var(--gc-accent-line);
+  box-shadow: 0 0 0 9999px transparent, inset 0 0 26px var(--gc-accent-soft);
+  transition: height .5s cubic-bezier(.4, 0, .2, 1), transform .5s cubic-bezier(.4, 0, .2, 1), border-color .4s;
+  pointer-events: none;
+}
+/* 转头阶段的圈位移动效：引导用户跟随 */
+.gcf-stage[data-dir="up"] .gcf-ring { transform: translate(-50%, -72%) scale(.94); border-color: var(--gc-accent); }
+.gcf-stage[data-dir="down"] .gcf-ring { transform: translate(-50%, -20%) scale(.94); border-color: var(--gc-accent); }
+.gcf-stage[data-dir="center"] .gcf-ring { transform: translate(-50%, -50%) scale(1.02); }
+.gcf-ring::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 1px dashed var(--gc-accent-line);
+  opacity: .55;
+  animation: gcf-spin 8s linear infinite;
+}
+@keyframes gcf-spin { to { transform: rotate(360deg); } }
+
+/* 上下箭头提示 */
+.gcf-arrow {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--gc-accent);
+  font-size: 26px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .3s;
+}
+.gcf-arrow.up { top: 6%; }
+.gcf-arrow.down { bottom: 6%; }
+.gcf-stage[data-dir="up"] .gcf-arrow.up,
+.gcf-stage[data-dir="down"] .gcf-arrow.down {
+  opacity: .95;
+  animation: gcf-bob 1.1s ease-in-out infinite;
+}
+@keyframes gcf-bob {
+  0%, 100% { transform: translateX(-50%) translateY(0); }
+  50% { transform: translateX(-50%) translateY(-8px); }
+}
+
+/* 采集进度环（顶部） */
+.gcf-progress {
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 4px;
+  background: var(--gc-surface-3);
+}
+.gcf-progress i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--gc-brand-grad);
+  transition: width .3s linear;
+}
+
+/* 语音式提示气泡 */
+.gcf-bubble {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  max-width: 88%;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: var(--gc-surface-solid);
+  border: 1px solid var(--gc-border);
+  color: var(--gc-text-strong);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: var(--gc-shadow);
+  animation: gcf-bubble-in .3s ease;
+}
+.gcf-bubble::before {
+  content: '';
+  position: absolute;
+  left: 50%; top: -5px;
+  width: 8px; height: 8px;
+  background: inherit;
+  border-left: 1px solid var(--gc-border);
+  border-top: 1px solid var(--gc-border);
+  transform: translateX(-50%) rotate(45deg);
+}
+@keyframes gcf-bubble-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(6px); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+/* 阶段小圆点 */
+.gcf-steps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 14px 0 4px;
+}
+.gcf-steps i {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--gc-border-2);
+  transition: background .3s, transform .3s;
+}
+.gcf-steps i.on { background: var(--gc-accent); transform: scale(1.35); }
+.gcf-steps i.done { background: var(--gc-accent-line); }
+
+/* ---------- 按钮 ---------- */
+.gcf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface-2);
+  color: var(--gc-text-strong);
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform .16s, background .16s, box-shadow .16s, opacity .16s;
+}
+.gcf-btn:hover { background: var(--gc-surface-3); }
+.gcf-btn:active { transform: translateY(1px); }
+.gcf-btn.primary {
+  border: 0;
+  color: #fff;
+  background: var(--gc-brand-grad);
+  box-shadow: 0 10px 24px var(--gc-accent-soft);
+}
+.gcf-btn.primary:hover { box-shadow: 0 14px 30px var(--gc-accent-line); }
+.gcf-btn:disabled { opacity: .5; cursor: not-allowed; transform: none; box-shadow: none; }
+.gcf-btn.ghost { background: transparent; }
+.gcf-row { display: flex; gap: 10px; margin-top: 12px; }
+
+/* ---------- 我的面板内入口卡 ---------- */
+.gcf-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface-2);
+  margin-top: 10px;
+  cursor: pointer;
+  transition: background .16s, border-color .16s;
+}
+.gcf-entry:hover { background: var(--gc-surface-3); border-color: var(--gc-accent-line); }
+.gcf-entry-ico {
+  width: 38px; height: 38px;
+  flex: 0 0 38px;
+  border-radius: 12px;
+  background: var(--gc-brand-grad);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+}
+.gcf-entry-main { flex: 1; min-width: 0; }
+.gcf-entry-t { font-size: 13.5px; font-weight: 700; color: var(--gc-text-strong); }
+.gcf-entry-d { font-size: 12px; color: var(--gc-text-dim); margin-top: 2px; }
+.gcf-entry-go { font-size: 12.5px; color: var(--gc-accent); font-weight: 600; white-space: nowrap; }
+
+/* ---------- 表单 ---------- */
+.gcf-field { margin-bottom: 11px; }
+.gcf-field label { display: block; font-size: 12.5px; color: var(--gc-text-dim); margin-bottom: 5px; }
+.gcf-input {
+  width: 100%;
+  padding: 12px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--gc-border);
+  background: var(--gc-input-bg);
+  color: var(--gc-text-strong);
+  font-size: 14px;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.gcf-input:focus { border-color: var(--gc-accent-line); box-shadow: 0 0 0 3px var(--gc-accent-soft); background: var(--gc-input-bg-focus); }
+.gcf-code-row { display: flex; gap: 8px; }
+.gcf-code-row .gcf-input { flex: 1; }
+.gcf-code-row .gcf-btn { width: auto; padding: 12px 14px; flex: 0 0 auto; font-size: 13px; }
+
+.gcf-tip { font-size: 12px; color: var(--gc-text-dim); margin-top: 9px; line-height: 1.65; }
+.gcf-tip.err { color: var(--gc-danger-fg); }
+.gcf-tip.ok { color: var(--gc-ok-fg); }
+
+/* 已绑定人脸列表 */
+.gcf-faces { margin: 12px 0 4px; }
+.gcf-face-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--gc-surface-2);
+  border: 1px solid var(--gc-border);
+  margin-bottom: 8px;
+}
+.gcf-face-thumb {
+  width: 42px; height: 42px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--gc-surface-3);
+  flex: 0 0 42px;
+}
+.gcf-face-meta { flex: 1; min-width: 0; }
+.gcf-face-name { font-size: 13px; font-weight: 700; color: var(--gc-text-strong); }
+.gcf-face-time { font-size: 11.5px; color: var(--gc-text-faint); margin-top: 2px; }
+.gcf-face-del {
+  border: 1px solid var(--gc-danger-line);
+  background: var(--gc-danger-bg);
+  color: var(--gc-danger-fg);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ---------- 登录页扫脸按钮 ---------- */
+.gcf-scan-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--gc-accent-line);
+  background: var(--gc-accent-soft);
+  color: var(--gc-accent);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .16s, transform .16s;
+}
+.gcf-scan-btn:hover { background: var(--gc-surface-3); }
+.gcf-scan-btn:active { transform: translateY(1px); }
+.gcf-scan-btn .gcf-face-glyph { font-size: 17px; }
+
+/* ---------- 识别成功：从上到下的验证扫描 ---------- */
+.gcf-scanlayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+.gcf-scanlayer.show { display: block; }
+.gcf-scanline {
+  position: absolute;
+  left: 0; right: 0;
+  height: 120%;
+  top: -120%;
+  background: linear-gradient(180deg,
+    transparent 0%,
+    var(--gc-accent-soft) 42%,
+    var(--gc-accent) 50%,
+    var(--gc-accent-soft) 58%,
+    transparent 100%);
+  opacity: .85;
+  animation: gcf-verify-sweep 1.25s cubic-bezier(.4, 0, .35, 1) forwards;
+}
+@keyframes gcf-verify-sweep {
+  0% { top: -120%; opacity: 0; }
+  12% { opacity: .9; }
+  88% { opacity: .9; }
+  100% { top: 100%; opacity: 0; }
+}
+
+/* 扫描完成的对勾印章 */
+.gcf-stamp {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 108px; height: 108px;
+  margin: -54px 0 0 -54px;
+  border-radius: 50%;
+  background: var(--gc-ok-bg);
+  border: 2px solid var(--gc-ok-fg);
+  color: var(--gc-ok-fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 46px;
+  opacity: 0;
+  transform: scale(.4);
+  pointer-events: none;
+}
+.gcf-stamp.show { animation: gcf-stamp-in .55s cubic-bezier(.2, 1.4, .4, 1) forwards; }
+@keyframes gcf-stamp-in {
+  0% { opacity: 0; transform: scale(.4); }
+  60% { opacity: 1; transform: scale(1.12); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+/* ---------- 飞机划过 ---------- */
+.gcf-plane-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9960;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+.gcf-plane-layer.show { display: block; }
+.gcf-plane {
+  position: absolute;
+  left: -22vw;
+  top: 42%;
+  font-size: 58px;
+  line-height: 1;
+  color: var(--gc-accent);
+  filter: drop-shadow(0 8px 18px var(--gc-accent-soft));
+  animation: gcf-fly 1.9s cubic-bezier(.32, .04, .5, 1) forwards;
+}
+.gcf-plane::after {
+  content: '';
+  position: absolute;
+  right: 92%;
+  top: 50%;
+  width: 34vw;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, transparent, var(--gc-accent-line));
+  transform: translateY(-50%);
+}
+@keyframes gcf-fly {
+  0% { left: -22vw; top: 46%; transform: rotate(-8deg) scale(.86); opacity: 0; }
+  15% { opacity: 1; }
+  55% { top: 30%; }
+  100% { left: 112vw; top: 22%; transform: rotate(-14deg) scale(1.04); opacity: 1; }
+}
+
+/* ---------- 结束弹窗 ---------- */
+.gcf-done-card {
+  text-align: center;
+  padding: 6px 4px 2px;
+}
+.gcf-done-ico {
+  width: 68px; height: 68px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: var(--gc-brand-grad);
+  color: #fff;
+  font-size: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 14px 34px var(--gc-accent-soft);
+  animation: gcf-stamp-in .5s cubic-bezier(.2, 1.4, .4, 1) both;
+}
+.gcf-done-title { font-size: 17px; font-weight: 800; color: var(--gc-text-strong); margin-bottom: 8px; }
+.gcf-done-text {
+  font-size: 13.5px;
+  color: var(--gc-text);
+  line-height: 1.8;
+  margin: 0 0 16px;
+}
+.gcf-done-meta {
+  font-size: 12px;
+  color: var(--gc-text-dim);
+  background: var(--gc-surface-2);
+  border: 1px solid var(--gc-border);
+  border-radius: 10px;
+  padding: 9px 12px;
+  margin-bottom: 14px;
+  text-align: left;
+}
+
+/* ---------- 加载中 ---------- */
+.gcf-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 26px 0;
+  color: var(--gc-text-dim);
+  font-size: 13px;
+}
+.gcf-spinner {
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--gc-border-2);
+  border-top-color: var(--gc-accent);
+  animation: gcf-rot .8s linear infinite;
+}
+@keyframes gcf-rot { to { transform: rotate(360deg); } }
+
+@media (max-width: 480px) {
+  .gcf-panel { padding: 18px 15px 16px; border-radius: 17px; }
+  .gcf-plane { font-size: 44px; }
+  .gcf-title { font-size: 15.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gcf-plane, .gcf-scanline, .gcf-ring::after, .gcf-arrow.up,
+  .gcf-arrow.down, .gcf-spinner { animation: none !important; }
+}

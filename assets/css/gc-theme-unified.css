@@ -1,0 +1,213 @@
+/* =====================================================================
+   gc-theme-unified.css —— 全站主题统一层（feat-face-login）
+   目标：
+     1. 所有窗口 / 页面（含 pay 付款页、read 阅读页、弹窗、抽屉、卡片、表单）
+        统一由一套 CSS 变量驱动配色；
+     2. 跟随系统深浅色偏好（prefers-color-scheme），深浅切换瞬间同一套
+        配色变量整体生效，不再出现局部页面（尤其付款页）配色割裂；
+     3. 与既有 body.theme-*（ink / aviation / silver / midnight / minimal）
+        体系兼容：用户显式选过的主题优先，系统偏好作为默认兜底；
+     4. 层级：html[data-gc-scheme] 只提供"明暗底色基线"，
+        body.theme-* 仍然覆盖主站强调色，两者不冲突。
+   ===================================================================== */
+
+/* ---------- L0：站点级语义色（明暗两套，付款页/阅读页/弹窗共用） ---------- */
+:root,
+html[data-gc-scheme="dark"] {
+  color-scheme: dark;
+
+  --gc-page-bg: #0a1220;
+  --gc-page-bg-grad: linear-gradient(160deg, #0a1220 0%, #0e1a2e 35%, #162840 65%, #0c1628 100%);
+  --gc-surface: rgba(255, 255, 255, 0.07);
+  --gc-surface-solid: #0e1a2e;
+  --gc-surface-2: rgba(255, 255, 255, 0.04);
+  --gc-surface-3: rgba(255, 255, 255, 0.11);
+  --gc-border: rgba(255, 255, 255, 0.13);
+  --gc-border-2: rgba(255, 255, 255, 0.22);
+  --gc-divider: rgba(255, 255, 255, 0.10);
+  --gc-text: #e0e0e0;
+  --gc-text-strong: #f2f4f7;
+  --gc-text-dim: #9aa4b2;
+  --gc-text-faint: #6b7686;
+  --gc-accent: #4fc3f7;
+  --gc-accent-2: #764ba2;
+  --gc-accent-soft: rgba(79, 195, 247, 0.12);
+  --gc-accent-line: rgba(79, 195, 247, 0.35);
+  --gc-brand-grad: linear-gradient(135deg, #4f6bf7, #764ba2);
+  --gc-chip-bg: rgba(79, 195, 247, 0.10);
+  --gc-chip-fg: #9fdcfb;
+  --gc-warn-bg: rgba(255, 176, 32, 0.12);
+  --gc-warn-fg: #ffcc6d;
+  --gc-warn-line: rgba(255, 176, 32, 0.34);
+  --gc-ok-bg: rgba(52, 211, 153, 0.12);
+  --gc-ok-fg: #5fe3ae;
+  --gc-danger-bg: rgba(248, 113, 113, 0.12);
+  --gc-danger-fg: #ff9b9b;
+  --gc-danger-line: rgba(248, 113, 113, 0.34);
+  --gc-info-bg: rgba(79, 195, 247, 0.10);
+  --gc-shadow: 0 8px 32px rgba(0, 0, 0, 0.38);
+  --gc-shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.5);
+  --gc-glass-blur: 18px;
+  --gc-input-bg: rgba(255, 255, 255, 0.06);
+  --gc-input-bg-focus: rgba(255, 255, 255, 0.10);
+  --gc-overlay: rgba(3, 7, 14, 0.68);
+}
+
+html[data-gc-scheme="light"] {
+  color-scheme: light;
+
+  --gc-page-bg: #f6f8fc;
+  --gc-page-bg-grad: linear-gradient(160deg, #f5f5f7 0%, #ffffff 35%, #f0f0f2 65%, #f5f5f7 100%);
+  --gc-surface: #ffffff;
+  --gc-surface-solid: #ffffff;
+  --gc-surface-2: #f8fafc;
+  --gc-surface-3: #f1f5f9;
+  --gc-border: #e5eaf3;
+  --gc-border-2: #d7dfec;
+  --gc-divider: #e8edf6;
+  --gc-text: #334155;
+  --gc-text-strong: #0f172a;
+  --gc-text-dim: #64748b;
+  --gc-text-faint: #94a3b8;
+  --gc-accent: #4f46e5;
+  --gc-accent-2: #764ba2;
+  --gc-accent-soft: rgba(102, 126, 234, 0.14);
+  --gc-accent-line: rgba(102, 126, 234, 0.34);
+  --gc-brand-grad: linear-gradient(135deg, #667eea, #764ba2);
+  --gc-chip-bg: #eef2ff;
+  --gc-chip-fg: #4338ca;
+  --gc-warn-bg: #fff7ed;
+  --gc-warn-fg: #9a3412;
+  --gc-warn-line: #fed7aa;
+  --gc-ok-bg: #ecfdf5;
+  --gc-ok-fg: #047857;
+  --gc-danger-bg: #fef2f2;
+  --gc-danger-fg: #b91c1c;
+  --gc-danger-line: #fecaca;
+  --gc-info-bg: #f0f7ff;
+  --gc-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+  --gc-shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.10);
+  --gc-glass-blur: 14px;
+  --gc-input-bg: #ffffff;
+  --gc-input-bg-focus: #ffffff;
+  --gc-overlay: rgba(15, 23, 42, 0.42);
+}
+
+/* ---------- L1：主站暗色主题在系统浅色下的统一映射 ----------
+   仅在用户没有显式选择 minimal（本就是亮色主题）时生效，
+   保证"跟随系统"时主站与付款页 / 阅读页 / 弹窗使用同一套明暗基线。 */
+html[data-gc-scheme="light"] body:not(.theme-minimal) {
+  --body-bg: var(--gc-page-bg-grad);
+  --body-bg-fallback: var(--gc-page-bg);
+  --body-bg-attachment: fixed;
+
+  --card-bg: rgba(255, 255, 255, 0.86);
+  --card-bg-hover: #ffffff;
+  --glass-bg: rgba(255, 255, 255, 0.82);
+  --glass-bg-solid: rgba(255, 255, 255, 0.96);
+  --glass-border: var(--gc-border);
+  --glass-border-hover: var(--gc-border-2);
+  --glass-shadow: var(--gc-shadow);
+  --glass-shadow-lg: var(--gc-shadow-lg);
+
+  --text: var(--gc-text);
+  --text-dim: var(--gc-text-dim);
+  --text-heading: var(--gc-text-strong);
+
+  --btn-ghost: rgba(15, 23, 42, 0.05);
+  --btn-ghost-hover: rgba(15, 23, 42, 0.10);
+
+  --shadow-md: var(--gc-shadow);
+  --shadow-lg: var(--gc-shadow-lg);
+
+  --c-white: #0f172a;
+  --c-white-a030: rgba(15, 23, 42, 0.03);
+  --c-white-a040: rgba(15, 23, 42, 0.04);
+  --c-white-a050: rgba(15, 23, 42, 0.05);
+  --c-white-a060: rgba(15, 23, 42, 0.06);
+  --c-white-a070: rgba(15, 23, 42, 0.07);
+  --c-white-a080: rgba(15, 23, 42, 0.08);
+  --c-white-a100: rgba(15, 23, 42, 0.10);
+  --c-white-a120: rgba(15, 23, 42, 0.12);
+  --c-white-a130: rgba(15, 23, 42, 0.13);
+  --c-white-a140: rgba(15, 23, 42, 0.14);
+  --c-white-a180: rgba(15, 23, 42, 0.18);
+  --c-white-a200: rgba(15, 23, 42, 0.20);
+  --c-white-a250: rgba(15, 23, 42, 0.25);
+  --c-white-a300: rgba(15, 23, 42, 0.30);
+  --c-white-a320: rgba(15, 23, 42, 0.32);
+  --c-white-a400: rgba(15, 23, 42, 0.40);
+  --c-white-a500: rgba(15, 23, 42, 0.50);
+  --c-white-a550: rgba(15, 23, 42, 0.55);
+  --c-white-a880: rgba(15, 23, 42, 0.88);
+}
+
+/* 系统浅色下主站页面底色跟随，避免暗色渐变残留 */
+html[data-gc-scheme="light"] body:not(.theme-minimal) {
+  background-image: var(--body-bg);
+  background-color: var(--body-bg-fallback);
+}
+
+/* ---------- L2：弹窗 / 抽屉 / 卡片 / 表单 统一（全站） ---------- */
+html[data-gc-scheme] .gc-unified-surface,
+html[data-gc-scheme] .dialog,
+html[data-gc-scheme] .modal,
+html[data-gc-scheme] .gc-modal,
+html[data-gc-scheme] .gc-drawer,
+html[data-gc-scheme] .drawer {
+  background: var(--gc-surface-solid);
+  color: var(--gc-text);
+  border: 1px solid var(--gc-border);
+  box-shadow: var(--gc-shadow-lg);
+}
+
+html[data-gc-scheme] input:not([type="checkbox"]):not([type="radio"]),
+html[data-gc-scheme] textarea,
+html[data-gc-scheme] select {
+  background: var(--gc-input-bg);
+  color: var(--gc-text-strong);
+  border: 1px solid var(--gc-border);
+  transition: background .18s ease, border-color .18s ease;
+}
+
+html[data-gc-scheme] input:not([type="checkbox"]):not([type="radio"]):focus,
+html[data-gc-scheme] textarea:focus,
+html[data-gc-scheme] select:focus {
+  background: var(--gc-input-bg-focus);
+  border-color: var(--gc-accent-line);
+  outline: none;
+}
+
+html[data-gc-scheme] input::placeholder,
+html[data-gc-scheme] textarea::placeholder {
+  color: var(--gc-text-faint);
+}
+
+/* ---------- L3：pay / read 页面变量化后的兜底 ----------
+   pay、read 页面的 <style> 内颜色字面量已替换为 var(--gc-*)，
+   这里只补充页面级基色与过渡，确保深浅切换时"同一套变量整体生效"。 */
+html[data-gc-scheme] body.gc-unified-page {
+  background: var(--gc-page-bg);
+  color: var(--gc-text);
+  transition: background-color .28s ease, color .28s ease;
+}
+
+html[data-gc-scheme] body.gc-unified-page .card,
+html[data-gc-scheme] body.gc-unified-page .box {
+  background: var(--gc-surface);
+  border-color: var(--gc-border);
+  color: var(--gc-text);
+  box-shadow: var(--gc-shadow);
+}
+
+/* 深浅切换的统一过渡：只过渡颜色类属性，避免布局抖动 */
+html.gc-scheme-anim,
+html.gc-scheme-anim * {
+  transition: background-color .28s ease, border-color .28s ease,
+              color .28s ease, box-shadow .28s ease !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.gc-scheme-anim,
+  html.gc-scheme-anim * { transition: none !important; }
+}
