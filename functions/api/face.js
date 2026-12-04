@@ -509,7 +509,9 @@ export async function onRequest(context) {
       return json({
         ok: false,
         error: 'face_mismatch',
-        hint: '人脸比对未通过，请重试',
+        hint: best > 0.3
+          ? '人脸比对未通过，请正对镜头重试；如果刚升级过人脸识别，请用手机号验证码登录后在「我的」中重新绑定一次'
+          : '没有比对上已绑定的人脸，请用手机号验证码登录后重新绑定',
         score: Number(best.toFixed(4)),
         logout: true
       }, 401);
