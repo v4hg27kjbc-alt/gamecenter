@@ -959,20 +959,50 @@ function p3LoadApprovedAircrafts() {
 /* ============================================================
    六、航空快讯后端接口（先接接口，失败回退既有 RSS / 静态兜底）
    ============================================================ */
+/* 主站同源资讯接口：Functions 在边缘直抓活跃航空 RSS，比后台聚合接口更新更及时 */
+function p3FetchSiteNews() {
+  return fetch('/api/news', {
+    method: 'GET',
+    cache: 'no-store',
+    headers: { 'Accept': 'application/json' },
+    signal: AbortSignal.timeout(9000)
+  }).then(function(r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(function(j) {
+    if (!j || (j.status && j.status !== 'ok')) throw new Error('bad payload');
+    if (!(j.items || []).length) throw new Error('empty');
+    return j;
+  });
+}
+
 function p3TryBackendNews(content, today, shownTitles, shownUrls) {
-  return p3Get('/api/news').then(function(res) {
+  // 优先用主站同源 /api/news（边缘节点直抓活跃 RSS，已按日期倒序并过滤陈旧条目）
+  return p3FetchSiteNews().catch(function() {
+    return p3Get('/api/news');
+  }).then(function(res) {
     var raw = p3PickList(res);
+    var nowTs = Date.now();
+    var maxAgeMs = 30 * 86400000;
     var list = raw.map(function(it) {
+      var rawTime = it.pubDate || it.publishedAt || it.time || it.date || '';
       return {
         title: it.title || '',
-        snippet: it.snippet || it.summary || it.desc || it.content || '',
-        pubDate: it.pubDate || it.date || today,
+        snippet: it.snippet || it.summary || it.description || it.desc || it.content || '',
+        pubDate: rawTime || today,
         link: it.link || it.url || '#',
         heat: (typeof it.heat === 'number') ? it.heat : 0,
         hot: !!it.hot,
-        rank: (typeof it.rank === 'number') ? it.rank : 0
+        rank: (typeof it.rank === 'number') ? it.rank : 0,
+        _rawTime: rawTime
       };
-    }).filter(function(it) { return !!it.title; });
+    }).filter(function(it) {
+      if (!it.title) return false;
+      // 只保留有明确发布时间、且 30 天内的资讯；无日期的书目/报刊目录条目直接丢弃
+      var ts = Date.parse(it._rawTime);
+      if (isNaN(ts)) return false;
+      return (nowTs - ts) <= maxAgeMs && ts <= nowTs + 86400000;
+    });
     // 按已展示标题去重，避免「换一换」拿到同一批内容
     var unseen = list.filter(function(it) { return (shownTitles || []).indexOf(it.title) === -1; });
     list = (unseen.length >= 5 ? unseen : list).slice(0, 15);
@@ -988,7 +1018,7 @@ function p3TryBackendNews(content, today, shownTitles, shownUrls) {
     } catch (e) {}
     return true;
   }).catch(function() {
-    try { tryFetchRSSAndUpdate(content, today, shownTitles, shownUrls); } catch (e) {}
+    // 不再回落到浏览器直连旧 RSS（会混入数年前的文章），交给调用方用静态兜底
     return false;
   });
 }
