@@ -1017,9 +1017,10 @@ function p3TryBackendNews(content, today, shownTitles, shownUrls) {
       if (isNaN(ts)) return false;
       return (nowTs - ts) <= maxAgeMs && ts <= nowTs + 86400000;
     });
-    // 按已展示标题去重，避免「换一换」拿到同一批内容
+    // 按已展示标题去重：优先没看过的，不足 15 条时再补已看过的，避免「换一换」后条目骤减
     var unseen = list.filter(function(it) { return (shownTitles || []).indexOf(it.title) === -1; });
-    list = (unseen.length >= 5 ? unseen : list).slice(0, 15);
+    var seen = list.filter(function(it) { return unseen.indexOf(it) === -1; });
+    list = unseen.concat(seen).slice(0, 15);
     if (!list.length) throw new Error('empty');
     newsPanelItems = list;
     renderNewsContent(content, list);
