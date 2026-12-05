@@ -965,7 +965,7 @@ function p3FetchSiteNews() {
     method: 'GET',
     cache: 'no-store',
     headers: { 'Accept': 'application/json' },
-    signal: AbortSignal.timeout(9000)
+    signal: AbortSignal.timeout(20000)
   }).then(function(r) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
@@ -975,6 +975,20 @@ function p3FetchSiteNews() {
     return j;
   });
 }
+
+/* 页面空闲时预热一次同源资讯接口，让 KV 缓存提前转热，用户点开快讯时几乎必命中缓存 */
+(function p3PrewarmNews() {
+  function go() {
+    if (!document.getElementById('newsBtn')) return;
+    try {
+      if (sessionStorage.getItem('gcNewsPrewarm') === '1') return;
+      sessionStorage.setItem('gcNewsPrewarm', '1');
+    } catch (e) {}
+    p3FetchSiteNews().catch(function() {});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function() { setTimeout(go, 2500); });
+  else setTimeout(go, 2500);
+})();
 
 function p3TryBackendNews(content, today, shownTitles, shownUrls) {
   // 优先用主站同源 /api/news（边缘节点直抓活跃 RSS，已按日期倒序并过滤陈旧条目）
