@@ -567,3 +567,40 @@
 }
 .gcf-face-svg { display: block; }
 .gcf-entry-ico .gcf-face-svg, .gcf-scan-btn .gcf-face-svg { color: var(--gc-accent, currentColor); }
+
+/* ---------- 点头录制阶段 ---------- */
+.gcf-stage[data-dir="nod"] .gcf-ring { border-color: var(--gc-accent); transform: translate(-50%, -50%) scale(.98); }
+.gcf-stage[data-dir="nod"] .gcf-arrow.up,
+.gcf-stage[data-dir="nod"] .gcf-arrow.down { opacity: .9; animation: gcf-nod 1.3s ease-in-out infinite; }
+.gcf-stage[data-dir="nod"] .gcf-arrow.down { animation-delay: .65s; }
+@keyframes gcf-nod {
+  0%, 100% { opacity: .25; transform: translateX(-50%) translateY(0); }
+  50% { opacity: 1; transform: translateX(-50%) translateY(6px); }
+}
+.gcf-rec-dot {
+  display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%;
+  background: #e5484d; vertical-align: middle; animation: gcf-rec-blink 1.1s ease-in-out infinite;
+}
+@keyframes gcf-rec-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+.gcf-rec-row { margin-top: 10px; }
+
+/* ---------- 识别完成：模糊过渡 ---------- */
+.gcf-stage .gcf-video { transition: filter .55s ease, transform .55s ease; }
+.gcf-whiteout {
+  position: absolute; inset: 0; z-index: 5; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 50% 48%, rgba(255,255,255,.96) 0%, rgba(255,255,255,.82) 42%, rgba(255,255,255,0) 76%);
+  transition: opacity .5s ease;
+}
+.gcf-stage.gcf-blurring .gcf-video { filter: blur(14px) brightness(1.12) saturate(.88); transform: scale(1.06); }
+.gcf-stage.gcf-blurring .gcf-whiteout { opacity: 1; }
+.gcf-stage.gcf-blurring .gcf-ring,
+.gcf-stage.gcf-blurring .gcf-arrow,
+.gcf-stage.gcf-blurring .gcf-vignette { opacity: 0; transition: opacity .4s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gcf-stage .gcf-video { transition: none; }
+  .gcf-stage.gcf-blurring .gcf-video { filter: none; }
+  .gcf-rec-dot,
+  .gcf-stage[data-dir="nod"] .gcf-arrow.up,
+  .gcf-stage[data-dir="nod"] .gcf-arrow.down { animation: none; }
+}

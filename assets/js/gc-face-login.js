@@ -328,6 +328,67 @@
     } catch (e) { return ''; }
   }
 
+  /* ---------------- 录制画面质量评估 ---------------- */
+  /* 只做「画面是否看得清」的粗判：亮度均值 + 相邻像素梯度方差（近似锐度）。
+     目的是给用户「清晰/偏暗/偏糊」的提示，不作为硬性拦截，用户可以坚持使用当前录制。 */
+  var _qCanvas = null;
+  function frameQuality(videoEl) {
+    try {
+      var vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+      if (!vw || !vh) return null;
+      if (!_qCanvas) { _qCanvas = document.createElement('canvas'); _qCanvas.width = 96; _qCanvas.height = 96; }
+      var ctx = _qCanvas.getContext('2d', { willReadFrequently: true });
+      // 取画面中心方形区域（人脸所在位置）
+      var side = Math.min(vw, vh);
+      var sx = Math.round((vw - side) / 2);
+      var sy = Math.round((vh - side) / 2);
+      ctx.drawImage(videoEl, sx, sy, side, side, 0, 0, 96, 96);
+      var data = ctx.getImageData(0, 0, 96, 96).data;
+      var gray = new Float32Array(96 * 96);
+      var sum = 0;
+      for (var i = 0, p = 0; i < data.length; i += 4, p++) {
+        var g = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+        gray[p] = g;
+        sum += g;
+      }
+      var bright = sum / (96 * 96);
+      var lapSum = 0, cnt = 0;
+      for (var y = 1; y < 95; y++) {
+        for (var x = 1; x < 95; x++) {
+          var idx = y * 96 + x;
+          var lap = 4 * gray[idx] - gray[idx - 1] - gray[idx + 1] - gray[idx - 96] - gray[idx + 96];
+          lapSum += lap * lap;
+          cnt++;
+        }
+      }
+      var sharp = cnt ? Math.sqrt(lapSum / cnt) : 0;
+      var level = 'ok';
+      if (bright < 42) level = 'dark';
+      else if (bright > 226) level = 'bright';
+      else if (sharp < 9) level = 'blur';
+      return { bright: Math.round(bright), sharp: Math.round(sharp * 10) / 10, level: level };
+    } catch (e) { return null; }
+  }
+
+  function recMime() {
+    try {
+      var cands = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+      for (var i = 0; i < cands.length; i++) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(cands[i])) return cands[i];
+      }
+    } catch (e) {}
+    return '';
+  }
+
+  /* 识别完成后的模糊过渡：画面虚化 + 白色柔光收敛，再进入后续成功动画 */
+  function playBlurTransition(stageEl, done) {
+    if (!stageEl) { if (done) done(); return; }
+    stageEl.classList.add('gcf-blurring');
+    setTimeout(function () {
+      if (done) done();
+    }, 620);
+  }
+
   /* ---------------- 通用遮罩 ---------------- */
   var activeMask = null;
 
@@ -387,8 +448,8 @@
     var panel = got.panel;
 
     var closeBtn = head(panel, '绑定人脸快速登录',
-      '接下来会引导您看向摄像头并上下转头两次，全程约 10 秒。' +
-      '采集的人脸特征仅存于本账号，不会上传原始视频。');
+      '先录制一段点头参考画面（不满意可重录两次），再用动画引导您上下左右转头，全程约 15 秒。' +
+      '录制的画面只在本机校验清晰度，不会上传；人脸特征仅存于本账号。');
 
     var stage = el('div', 'gcf-stage');
     stage.setAttribute('data-dir', 'center');
@@ -400,6 +461,7 @@
       '<div class="gcf-arrow down">▼</div>' +
       '<div class="gcf-arrow left">◀</div>' +
       '<div class="gcf-arrow right">▶</div>' +
+      '<div class="gcf-whiteout"></div>' +
       '<div class="gcf-progress"><i></i></div>' +
       '<div class="gcf-bubble">正在启动摄像头…</div>' +
       '<div class="gcf-scanlayer"><div class="gcf-scanline"></div></div>' +
@@ -443,6 +505,121 @@
       }
     }
 
+    /* ---------- 阶段一：录制点头参考画面（最多重录 2 次） ---------- */
+    var recRow = el('div', 'gcf-row gcf-rec-row');
+    recRow.style.display = 'none';
+    var recAgainBtn = el('button', 'gcf-btn ghost', '重录');
+    recAgainBtn.type = 'button';
+    recAgainBtn.style.fontSize = '13px';
+    var recUseBtn = el('button', 'gcf-btn primary', '使用这段画面');
+    recUseBtn.type = 'button';
+    recUseBtn.style.fontSize = '13px';
+    recRow.appendChild(recAgainBtn);
+    recRow.appendChild(recUseBtn);
+    panel.appendChild(recRow);
+
+    var MAX_RETRY = 2;      // 允许重录两遍
+    var recTries = 0;
+    var recBlob = null;     // 录制到的原始视频（仅存内存，不上传）
+    var recQuality = null;
+
+    function recordOnce() {
+      return new Promise(function (resolve) {
+        if (aborted) { resolve(null); return; }
+        var stream = video.srcObject;
+        if (!window.MediaRecorder || !stream) { resolve(null); return; }
+        var mime = recMime();
+        var recorder = null;
+        try {
+          recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+        } catch (e) { resolve(null); return; }
+
+        var chunks = [];
+        var qSamples = [];
+        var finished = false;
+        var qTimer = setInterval(function () {
+          if (aborted) return;
+          var q = frameQuality(video);
+          if (q) qSamples.push(q);
+        }, 220);
+
+        function finish() {
+          if (finished) return;
+          finished = true;
+          clearInterval(qTimer);
+          var blob = null;
+          try { blob = new Blob(chunks, { type: recorder.mimeType || mime || 'video/webm' }); } catch (e) { blob = null; }
+          var last = qSamples.length ? qSamples[qSamples.length - 1] : null;
+          var okCount = 0;
+          qSamples.forEach(function (q) { if (q.level === 'ok') okCount++; });
+          resolve({ blob: blob, quality: last, okRate: qSamples.length ? okCount / qSamples.length : 0 });
+        }
+
+        recorder.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+        recorder.onstop = finish;
+        recorder.onerror = finish;
+        try { recorder.start(); } catch (e) { clearInterval(qTimer); resolve(null); return; }
+        setTimeout(function () {
+          try {
+            if (recorder.state !== 'inactive') recorder.stop();
+            else finish();
+          } catch (e) { finish(); }
+        }, 3000);
+      });
+    }
+
+    function qualityHint(q) {
+      if (!q) return '已录制完成，画面可用';
+      if (q.level === 'dark') return '画面偏暗（亮度 ' + q.bright + '），建议到亮一点的地方重录';
+      if (q.level === 'bright') return '画面偏亮有反光（亮度 ' + q.bright + '），建议调整角度重录';
+      if (q.level === 'blur') return '画面偏糊（锐度 ' + q.sharp + '），建议靠近一点或擦一下镜头后重录';
+      return '画面清晰（亮度 ' + q.bright + '，锐度 ' + q.sharp + '），可以使用';
+    }
+
+    function runRecordStage() {
+      return new Promise(function (resolve) {
+        if (aborted) { resolve(false); return; }
+        recRow.style.display = 'none';
+        recUseBtn.disabled = true;
+        recAgainBtn.disabled = true;
+        stage.setAttribute('data-dir', 'nod');
+        bar.style.width = '6%';
+        var left = MAX_RETRY - recTries;
+        bubble.innerHTML = '<i class="gcf-rec-dot"></i>正在录制：请对准镜头，缓慢点一次头' +
+          (left > 0 ? '（本次后可重录 ' + left + ' 次）' : '');
+        recordOnce().then(function (res) {
+          if (aborted) { resolve(false); return; }
+          bar.style.width = '16%';
+          stage.setAttribute('data-dir', 'center');
+          if (!res) {
+            bubble.textContent = '当前浏览器不支持录制画面，跳过录制，直接用动画引导您转头采集';
+            setTimeout(function () { resolve(true); }, 1200);
+            return;
+          }
+          recBlob = res.blob;
+          recQuality = res.quality;
+          var left2 = MAX_RETRY - recTries;
+          bubble.textContent = qualityHint(res.quality) + '。' +
+            (left2 > 0 ? '不满意可以重录（还剩 ' + left2 + ' 次）。' : '重录次数已用完。');
+          recUseBtn.disabled = false;
+          recAgainBtn.disabled = left2 <= 0;
+          recAgainBtn.textContent = left2 > 0 ? '重录（还剩 ' + left2 + ' 次）' : '重录次数已用完';
+          recUseBtn.textContent = recTries > 0 ? '就用这段画面' : '使用这段画面';
+          recRow.style.display = '';
+          recAgainBtn.onclick = function () {
+            if (aborted || recTries >= MAX_RETRY) return;
+            recTries++;
+            runRecordStage().then(resolve);
+          };
+          recUseBtn.onclick = function () {
+            if (aborted) return;
+            recRow.style.display = 'none';
+            resolve(true);
+          };
+        });
+      });
+    }
+
     var samples = [];
 
     openCamera(video).then(function () {
@@ -455,8 +632,11 @@
       return E.load().then(function () { return E; });
     }).then(function (E) {
       if (aborted || !E) return null;
-      var idx = 0, hits = 0;
-      return new Promise(function (resolve) {
+      bubble.textContent = '人脸模型已就绪，先录制一段点头参考画面';
+      return runRecordStage().then(function (ready) {
+        if (aborted || !ready) return null;
+        var idx = 0, hits = 0;
+        return new Promise(function (resolve) {
         function schedule(ms) { setTimeout(step, ms || 160); }
         function step() {
           if (aborted) { resolve(null); return; }
@@ -487,15 +667,15 @@
             schedule(150);
           }).catch(function () { schedule(360); });
         }
-        setStage(0);
-        schedule(420);
+          setStage(0);
+          schedule(420);
+        });
       });
     }).then(function (res) {
       if (aborted || res !== 'done') { if (!aborted) closeMask(got.mask); return null; }
       bar.style.width = '100%';
-      bubble.textContent = '正在生成人脸模板…';
+      bubble.textContent = '识别完成，正在生成人脸模板…';
       try { stage.setAttribute('data-dir', 'done'); } catch (e) {}
-      playScanSuccess(stage, function () {});
 
       if (samples.length < 5) {
         closeMask(got.mask);
@@ -509,7 +689,6 @@
         return null;
       }
       var thumb = captureThumb(video);
-      closeCamera();
 
       return api('bind', {
         descriptor: desc,
@@ -518,13 +697,20 @@
         source: 'web-camera',
         ua: navigator.userAgent
       }, true).then(function (r) {
-        closeMask(got.mask);
         if (r && r.ok) {
-          playScanSuccess(stage, function () {});
-          toast('绑定成功，下次可直接扫脸登录', 'ok');
-          refreshEntry();
-          openFaceManager();
+          playBlurTransition(stage, function () {
+            playScanSuccess(stage, function () {});
+          });
+          setTimeout(function () {
+            closeCamera();
+            closeMask(got.mask);
+            toast('绑定成功，下次可直接扫脸登录', 'ok');
+            refreshEntry();
+            openFaceManager();
+          }, 960);
         } else {
+          closeCamera();
+          closeMask(got.mask);
           toast((r && r.hint) || '绑定失败，请重试', 'err');
         }
       });
@@ -891,6 +1077,7 @@
     stage.innerHTML =
       '<video class="gcf-video" playsinline muted autoplay></video>' +
       '<div class="gcf-vignette"></div>' +
+      '<div class="gcf-whiteout"></div>' +
       '<div class="gcf-ring"></div>' +
       '<div class="gcf-progress"><i></i></div>' +
       '<div class="gcf-bubble">正在启动摄像头…</div>' +
@@ -934,7 +1121,8 @@
             var t0 = Date.now();
             function grab() {
               var el2 = Date.now() - t0;
-              if (el2 >= 6000 || (el2 >= 1500 && frames.length >= 4)) { resolve(frames); return; }
+              // 多采几帧求平均，比对更稳（至少 6 帧且满 1.2 秒才结束，最长 6 秒）
+              if (el2 >= 6000 || (el2 >= 1200 && frames.length >= 6)) { resolve(frames); return; }
               E.detect(video).then(function (r) {
                 if (r && r.descriptor) frames.push(r.descriptor);
                 bar.style.width = Math.min(92, 25 + (Date.now() - t0) / 22) + '%';
@@ -956,12 +1144,14 @@
       }).then(function (r) {
         if (r && r.ok) {
           setToken(r.token);
-          bubble.textContent = '验证通过';
-          playScanSuccess(stage, function () {
-            setTimeout(function () {
-              closeCamera();
-              flyPlane(function () { showWelcomeDialog(r.profile || {}); });
-            }, 620);
+          bubble.textContent = '识别完成';
+          playBlurTransition(stage, function () {
+            playScanSuccess(stage, function () {
+              setTimeout(function () {
+                closeCamera();
+                flyPlane(function () { showWelcomeDialog(r.profile || {}); });
+              }, 620);
+            });
           });
         } else {
           // 识别失败 → 直接登出
