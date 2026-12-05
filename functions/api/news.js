@@ -4,13 +4,20 @@
 // 缓存：NEWS_KV 5 分钟；KV 不可用时退化为直抓。
 
 const FEEDS = [
+  // 活跃日更源（按更新频率排序，前四个每天均有新稿）
   { url: 'https://simpleflying.com/feed', lang: 'en' },
+  { url: 'https://www.aerotime.aero/feed', lang: 'en' },
+  { url: 'https://airlinegeeks.com/feed/', lang: 'en' },
+  { url: 'https://www.aviation24.be/feed/', lang: 'en' },
+  // 原有源保留为补充（更新不规律，陈旧条目由 MAX_AGE_DAYS 过滤）
   { url: 'https://aviationweek.com/rss.xml', lang: 'en' },
   { url: 'https://news.google.com/rss/search?q=%E8%88%AA%E7%A9%BA+OR+%E6%B0%91%E8%88%AA+OR+C919&hl=zh-CN&gl=CN&ceid=CN:zh-Hans', lang: 'zh' }
 ];
 
-const CACHE_KEY = 'news:feed:v3';
+const CACHE_KEY = 'news:feed:v4';
 const CACHE_TTL = 300;
+// 陈旧条目过滤：超过该天数的旧闻不再进入航空快讯（历史源会返回数年前的文章）
+const MAX_AGE_DAYS = 30;
 
 function json(data, status, extraHeaders) {
   return new Response(JSON.stringify(data), {
@@ -133,6 +140,15 @@ export async function onRequestGet(context) {
     }
   });
 
+  // 陈旧条目过滤：超过 MAX_AGE_DAYS 的旧闻直接丢弃，避免快讯里混入数年前的文章
+  var nowTs = Date.now();
+  var maxAgeMs = MAX_AGE_DAYS * 86400000;
+  all = all.filter(function (it) {
+    var ts = Date.parse(it.pubDate);
+    if (isNaN(ts)) return true;
+    return (nowTs - ts) <= maxAgeMs;
+  });
+
   // 去重（同标题或同链接）
   var seenTitle = {}, seenLink = {}, uniq = [];
   all.forEach(function (it) {
@@ -146,7 +162,7 @@ export async function onRequestGet(context) {
 
   if (uniq.length && env.NEWS_KV) {
     try {
-      await env.NEWS_KV.put(CACHE_KEY, JSON.stringify({ cachedAt: new Date().toISOString(), items: uniq }), { expirationTtl: 1800 });
+      await env.NEWS_KV.put(CACHE_KEY, JSON.stringify({ cachedAt: new Date().toISOString(), items: uniq }), { expirationTtl: CACHE_TTL });
     } catch (e) {}
   }
 

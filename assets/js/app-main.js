@@ -1532,8 +1532,19 @@ async function loadNewsPanel() {
     }
   } catch(e) {}
 
-  // ===== 阶段一：立即展示静态中文新闻兜底 =====
   var shownTitles = history.shownTitles;
+
+  // ===== 阶段一：先占位等后端最新快讯，不再先渲染静态旧闻避免旧内容一闪而过 =====
+  if (content) {
+    content.innerHTML = '<div style="text-align:center;color:var(--text-dim);padding:40px 0;">正在获取最新航空资讯…</div>';
+  }
+
+  // ===== 阶段二：优先使用 /api/news 聚合的最新快讯 =====
+  var ok = false;
+  try { ok = await p3TryBackendNews(content, today, shownTitles, history.shownUrls); } catch (e) { ok = false; }
+  if (ok) return;
+
+  // ===== 阶段三：后端与旧 RSS 均不可用时，才用静态中文新闻兜底 =====
   var staticPool = NEWS_STATIC.slice();
   var available = staticPool.filter(function(item) { return shownTitles.indexOf(item.title) === -1; });
   var selected = [];
@@ -1542,7 +1553,6 @@ async function loadNewsPanel() {
     var idx = Math.floor(Math.random() * availCopy.length);
     selected.push(availCopy.splice(idx, 1)[0]);
   }
-  // 不够时从全池补
   if (selected.length < 15) {
     var remaining = staticPool.filter(function(item) {
       return !selected.some(function(s) { return s.title === item.title; });
@@ -1553,17 +1563,12 @@ async function loadNewsPanel() {
       selected.push(remCopy.splice(ri, 1)[0]);
     }
   }
-
-  // 更新静态去重记录
   selected.forEach(function(item) { shownTitles.push(item.title); });
   shownTitles = shownTitles.slice(-200);
   try { localStorage.setItem('aviationNewsHistory', JSON.stringify({ date: today, shownTitles: shownTitles, shownUrls: history.shownUrls })); } catch(e) {}
 
   newsPanelItems = selected;
   renderNewsContent(content, selected);
-
-  // ===== 阶段二：后台异步尝试RSS获取，成功后替换 =====
-  p3TryBackendNews(content, today, shownTitles, history.shownUrls);
 }
 
 async function refreshNewsPanel() {
