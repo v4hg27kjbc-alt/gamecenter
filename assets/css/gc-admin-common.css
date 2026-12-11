@@ -1,0 +1,47 @@
+/* ============================================================
+   民航收藏馆后台 · 公共小组件样式（toast 提示）
+   独立文件，由 index.html 引入；不影响既有样式
+   ============================================================ */
+
+.gc-toast-wrap {
+  position: fixed;
+  right: 18px;
+  bottom: 22px;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.gc-toast {
+  min-width: 180px;
+  max-width: 420px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #f8fafc;
+  background: rgba(30, 41, 59, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  box-shadow: 0 10px 26px rgba(8, 15, 30, 0.28);
+  word-break: break-word;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.gc-toast.show { opacity: 1; transform: translateY(0); }
+.gc-toast.ok { background: rgba(6, 95, 70, 0.95); border-color: rgba(16, 185, 129, 0.5); }
+.gc-toast.err { background: rgba(127, 29, 29, 0.95); border-color: rgba(248, 113, 113, 0.5); }
+.gc-toast.warn { background: rgba(120, 53, 15, 0.95); border-color: rgba(251, 191, 36, 0.5); }
+
+body.theme-light .gc-toast { color: #f8fafc; }
+
+.gc-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.18);
+}

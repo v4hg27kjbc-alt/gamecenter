@@ -1,0 +1,121 @@
+/* ============================================================
+   民航收藏馆后台 · AI 入口管理分区样式（独立文件）
+   ============================================================ */
+
+.aie-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  background: rgba(59, 130, 246, 0.1);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text);
+  margin-bottom: 14px;
+}
+
+/* 横排分区布局下，提示条与统计行始终通栏 */
+@media (min-width: 1200px) {
+  .content > .page > .aie-notice { grid-column: 1 / -1; margin-bottom: 0; }
+}
+
+.aie-notice b { color: var(--text-heading); }
+.aie-notice .gc-code { white-space: nowrap; }
+
+.aie-toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+
+.aie-table { width: 100%; border-collapse: collapse; }
+.aie-table th, .aie-table td { padding: 9px 8px; vertical-align: middle; }
+
+.aie-input {
+  width: 100%;
+  min-width: 88px;
+  padding: 6px 9px;
+  font-size: 12.5px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+}
+
+.aie-input:focus { outline: none; border-color: rgba(59, 130, 246, 0.75); }
+
+.aie-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  word-break: break-all;
+}
+
+.aie-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+}
+
+.aie-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+
+.aie-switch .aie-slider {
+  width: 38px;
+  height: 21px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.55);
+  position: relative;
+  transition: background 0.18s ease;
+  flex: 0 0 auto;
+}
+
+.aie-switch .aie-slider::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.18s ease;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35);
+}
+
+.aie-switch input:checked + .aie-slider { background: rgba(16, 185, 129, 0.85); }
+.aie-switch input:checked + .aie-slider::after { transform: translateX(17px); }
+.aie-switch .aie-state { min-width: 34px; color: var(--text-dim); }
+
+.aie-row-off { opacity: 0.62; }
+
+.aie-model {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.aie-row-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.aie-row-acts .btn { padding: 4px 10px; font-size: 12px; }
+.aie-row-acts .btn-danger { color: #b91c1c; border-color: rgba(239, 68, 68, 0.45); }
+
+.aie-dirty {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 11.5px;
+  color: #b45309;
+}
+
+@media (max-width: 720px) {
+  .aie-input { min-width: 64px; }
+  .aie-toolbar-actions { justify-content: flex-start; }
+}
+
+/* 未保存修改提示 */
+.aie-dirty { font-size: 12px; color: #fbbf24; align-self: center; }
+.aie-dirty.hidden { display: none !important; }

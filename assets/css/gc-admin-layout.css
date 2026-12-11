@@ -1,0 +1,88 @@
+/* ============================================================
+   民航收藏馆后台 · 主内容区横排分区布局
+   宽屏（≥1200px）：分区横向平铺、多列网格自适应
+   窄屏（<1200px）：回落单列，保持原有竖排观感
+   顶部/侧边导航不受影响
+   ============================================================ */
+
+@media (min-width: 1200px) {
+  /* 宽屏放宽内容区上限，给多列留空间 */
+  .content { max-width: 1680px; }
+
+  /* 每个功能面板内部改为自适应网格 */
+  .content > .page:not(.hidden) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+
+  .content > .page:not(.hidden) > * { min-width: 0; }
+
+  /* 面板内元素自带的 margin 交给 grid gap 统一处理，避免双倍间距 */
+  .content > .page:not(.hidden) > * { margin-bottom: 0 !important; }
+
+  /* ---- 必须整行通栏的结构：标题、工具条、状态行、编辑区、宽表 ---- */
+  .content > .page > .toolbar,
+  .content > .page > .adm-sec-title,
+  .content > .page > .list-status,
+  .content > .page > .empty,
+  .content > .page > .form-msg,
+  .content > .page > .sub-note,
+  .content > .page > .batch-bar,
+  .content > .page > .pm-editor,
+  .content > .page > .settings-card.settings-wide,
+  .content > .page > .table-card:not(.gc-tile),
+  .content > .page > .table-card.gc-span {
+    grid-column: 1 / -1;
+  }
+
+  /* 内部本身已是多列网格的容器，通栏显示更协调 */
+  .content > .page > .stat-cards,
+  .content > .page > .live-grid,
+  .content > .page > .dash-grid,
+  .content > .page > .ops-grid,
+  .content > .page > .token-stat-grid,
+  .content > .page > .uc-stat-row,
+  .content > .page > .rec-list,
+  .content > .page > .notice-list,
+  .content > .page > .gc-act-grid {
+    grid-column: 1 / -1;
+  }
+
+  /* 允许并排的分区卡片：图表卡、设置卡、窄表格卡 */
+  .content > .page > .table-card.gc-tile,
+  .content > .page > .chart-card,
+  .content > .page > .settings-card,
+  .content > .page > .card {
+    grid-column: auto;
+  }
+
+  /* 并排卡片高度对齐更整齐 */
+  .content > .page > .settings-card,
+  .content > .page > .chart-card,
+  .content > .page > .table-card.gc-tile {
+    height: 100%;
+  }
+
+  /* 窄列内表格允许横向滚动，避免挤压错版 */
+  .content > .page > .table-card { max-width: 100%; }
+}
+
+/* 超宽屏再多给一档，允许三到四列 */
+@media (min-width: 1560px) {
+  .content { max-width: 1720px; }
+  .content > .page:not(.hidden) {
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+  }
+}
+
+/* 窄屏：严格单列，避免网格把原有面板挤变形 */
+@media (max-width: 1199px) {
+  .content > .page { display: block; }
+  .content > .page > * { margin-bottom: 16px; }
+  .content > .page > *:last-child { margin-bottom: 0; }
+}
+
+/* 后台分区标题在各布局下均不受影响 */
+.content > .page > .adm-sec-title { margin-top: 0; }
