@@ -46,6 +46,7 @@ import { checkRateLimit, rateLimitHeaders, buildScopes } from './_lib/ratelimit.
 import { checkRestricted } from './_lib/usercontrol.js';
 import { getFlags } from './_lib/flags.js';
 import { resolveTier, resolveGenerationParams, validateMessages, lastUserText, alternateConfig } from './_lib/router.js';
+import { UNIFIED_MODEL, UNIFIED_PROVIDER } from './_lib/router.js';
 import { buildChatContext, messagesForUpstream, digestAnswer, NO_RECORD_TEXT } from './_lib/context.js';
 import { buildFingerprint, imageHashOf, cacheEnabled, cacheGet, cachePut } from './_lib/cache.js';
 import { callUpstream, parseCompletion, usageTokens } from './_lib/upstream.js';
@@ -231,6 +232,16 @@ export async function handleChat(context, options) {
     },
     env
   );
+  /* 全站统一模型（2026-12 站长指令）：路由落定后再硬归一一次，
+     确保响应头 / 前端展示 / 实际下发三处的模型完全一致，均为 Kimi K2.6。 */
+  if (route) {
+    route.model = UNIFIED_MODEL;
+    route.provider = UNIFIED_PROVIDER;
+    if (route.config) {
+      route.config.model = UNIFIED_MODEL;
+      route.config.provider = UNIFIED_PROVIDER;
+    }
+  }
   if (route.invalid) {
     var invalidText = '未知的分档标识';
     if (route.reason === ERR.MODEL_NOT_ALLOWED) invalidText = '模型不在白名单内';

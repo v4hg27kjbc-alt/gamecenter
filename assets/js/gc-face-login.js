@@ -727,6 +727,280 @@
   }
 
   /* =====================================================================
+     一·B、单张拍照绑定（正对镜头拍一张照片即可记住这张脸）
+     ===================================================================== */
+  /* 生成最长边受限的 JPEG dataURL：质量按需递减、必要时缩小边长，
+     直到字符串长度不超过 maxLen；失败返回空串。 */
+  function shotDataUrl(videoEl, maxEdge, quality, maxLen) {
+    try {
+      var vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+      if (!vw || !vh) return '';
+      var side = Math.min(vw, vh);
+      var box = Math.round(side * 0.72);
+      var sx = Math.round((vw - box) / 2);
+      var sy = Math.round((vh - box) / 2 - side * 0.05);
+      if (sy < 0) sy = 0;
+      var edge = maxEdge;
+      var q = quality;
+      for (var round = 0; round < 7; round++) {
+        var c = document.createElement('canvas');
+        c.width = edge;
+        c.height = edge;
+        var ctx = c.getContext('2d');
+        /* 前置摄像头做水平镜像，保证存下的照片与用户所见一致 */
+        ctx.translate(edge, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(videoEl, sx, sy, box, box, 0, 0, edge, edge);
+        var url = c.toDataURL('image/jpeg', q);
+        if (!url || url.indexOf('data:image/jpeg;base64,') !== 0) return '';
+        if (!maxLen || url.length <= maxLen) return url;
+        q = Math.max(0.34, q - 0.12);
+        if (round >= 2) edge = Math.max(160, Math.round(edge * 0.8));
+      }
+      return '';
+    } catch (e) { return ''; }
+  }
+
+  /* 人脸框占画面的比例（引擎未就绪或结构未知时返回 -1，表示无法判断） */
+  function faceBoxRatio(face, vw, vh) {
+    if (!face || !vw || !vh) return -1;
+    var w = (face.box && (face.box.w || face.box.width)) || face.fw || 0;
+    var h = (face.box && (face.box.h || face.box.height)) || face.fh || 0;
+    if (!w || !h) return -1;
+    return (w * h) / (vw * vh);
+  }
+
+  /* 绑定成功后刷新已绑定状态：优先调用页面提供的刷新钩子，再用 list 校准本地缓存 */
+  function refreshFaceStatus() {
+    try { if (typeof window.loadFaceStatus === 'function') window.loadFaceStatus(); } catch (e) {}
+    try { if (typeof window.refreshFaceStatus === 'function') window.refreshFaceStatus(); } catch (e) {}
+    api('list', {}, true).then(function (r) {
+      if (r && r.ok) {
+        bindState.count = (typeof r.count === 'number') ? r.count : ((r.faces || []).length);
+        bindState.faces = r.faces || [];
+      }
+    }).catch(function () {});
+  }
+
+  /* 单张拍照绑定主流程：打开摄像头 → 提示把脸放进框内 → 拍照/倒计时自动拍
+     → extractDescriptor 生成 128 维特征 + 640/160 两档 JPEG → bind 提交 */
+  function openSnapBind() {
+    if (!token()) { toast('请先登录后再绑定人脸', 'err'); return; }
+    stopSpeak();
+    closeMask(activeMask);
+
+    var got = makeMask();
+    activeMask = got.mask;
+    var panel = got.panel;
+
+    var closeBtn = head(panel, '扫脸登录 · 拍一张照片',
+      '正对镜头拍一张清晰照片即可记住你的人脸，照片只存于你的账号；' +
+      '超过 100 天需要重新拍一次。');
+
+    var stage = el('div', 'gcf-stage');
+    stage.setAttribute('data-dir', 'center');
+    stage.innerHTML =
+      '<video class="gcf-video" playsinline muted autoplay></video>' +
+      '<div class="gcf-vignette"></div>' +
+      '<div class="gcf-ring"></div>' +
+      '<div class="gcf-progress"><i></i></div>' +
+      '<div class="gcf-bubble">正在启动摄像头…</div>' +
+      '<div class="gcf-stamp">✓</div>';
+    panel.appendChild(stage);
+
+    var bubble = stage.querySelector('.gcf-bubble');
+    var bar = stage.querySelector('.gcf-progress i');
+    var video = stage.querySelector('video');
+
+    var row = el('div', 'gcf-row');
+    var snapBtn = el('button', 'gcf-btn primary', '拍照');
+    snapBtn.type = 'button';
+    snapBtn.disabled = true;
+    var cancelBtn = el('button', 'gcf-btn ghost', '稍后再说');
+    cancelBtn.type = 'button';
+    cancelBtn.style.fontSize = '13px';
+    row.appendChild(snapBtn);
+    row.appendChild(cancelBtn);
+    panel.appendChild(row);
+
+    var aborted = false;
+    var busy = false;
+    var watchTimer = null;
+    var stableTicks = 0;
+    var autoSnap = true;   /* 自动倒计时拍照开关：失败或用户手动拍照后关闭，交由用户手动重拍 */
+
+    function stopWatch() {
+      if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+      stopSpeak();
+    }
+
+    function abort(msg) {
+      aborted = true;
+      stopWatch();
+      closeMask(got.mask);
+      if (msg) toast(msg, 'err');
+    }
+    closeBtn.onclick = function () { abort(''); };
+    cancelBtn.onclick = function () { abort(''); };
+    got.mask.addEventListener('click', function (e) { if (e.target === got.mask) abort(''); });
+
+    /* 质量闸门：过暗 / 过亮 / 偏糊 / 未检出人脸都拦下，允许重拍 */
+    function qualityIssue(q, desc) {
+      if (!q) return '摄像头画面还没准备好，请稍等一秒再拍';
+      if (!desc) return '没有检测到人脸，请把脸放进圆圈并靠近一些';
+      if (q.level === 'dark') return '光线有点暗，请面对光源或开灯后重拍';
+      if (q.level === 'bright') return '画面过亮，请避开强光后重拍';
+      if (q.level === 'blur') return '画面有点糊，请正对镜头、拿稳设备后重拍';
+      return '';
+    }
+
+    /* 绑定失败的 error 到中文提示 */
+    function bindErrorText(r) {
+      var code = (r && r.error) || '';
+      if (code === 'bad_descriptor') return '这张照片没能提取到清晰的人脸特征，请正对镜头后重拍';
+      if (code === 'photo_too_large') return '照片体积超出限制，请靠近镜头一点后重拍';
+      if (code === 'face_limit') return '这个账号已经绑定了 ' + MAX_FACES + ' 张人脸，请先删除一张再拍';
+      if (code === 'unauthorized') return '登录状态已过期，请重新登录后再绑定';
+      return (r && r.hint) || '绑定失败，请重试';
+    }
+
+    /* 引擎可用时取一次检测结果（用于判断人脸是否太小），不可用返回 null */
+    function detectOnce() {
+      var E = window.GCFaceEngine;
+      if (E && typeof E.detect === 'function' && (!E.isReady || E.isReady())) {
+        return E.detect(video).then(function (r) { return r || null; }).catch(function () { return null; });
+      }
+      return Promise.resolve(null);
+    }
+
+    function shot() {
+      if (aborted || busy) return;
+      busy = true;
+      snapBtn.disabled = true;
+      detectOnce().then(function (face) {
+        if (aborted) return;
+        var ratio = faceBoxRatio(face, video.videoWidth, video.videoHeight);
+        if (ratio > 0 && ratio < 0.05) {
+          busy = false;
+          snapBtn.disabled = false;
+          bubble.textContent = '人脸有点小，请靠近镜头一些再拍';
+          toast('人脸有点小，请靠近镜头一些再拍', 'err');
+          return;
+        }
+        var q = frameQuality(video);
+        var desc = extractDescriptor(video, true);
+        var issue = qualityIssue(q, desc);
+        if (issue) {
+          busy = false;
+          snapBtn.disabled = false;
+          bubble.textContent = issue;
+          toast(issue, 'err');
+          return;
+        }
+        var photo = shotDataUrl(video, 640, 0.82, 200000);
+        if (!photo) {
+          busy = false;
+          snapBtn.disabled = false;
+          bubble.textContent = '照片生成失败，请重拍';
+          toast('照片生成失败，请重拍', 'err');
+          return;
+        }
+        var thumb = shotDataUrl(video, 160, 0.72, 60000) || captureThumb(video);
+
+        bar.style.width = '100%';
+        bubble.textContent = '正在记住这张脸…';
+
+        api('bind', {
+          descriptor: desc,
+          thumb: thumb,
+          photo: photo,
+          label: '人脸 ' + ((bindState.count || 0) + 1),
+          source: 'web-camera-snap',
+          ua: navigator.userAgent
+        }, true).then(function (r) {
+          if (r && r.ok) {
+            stopWatch();
+            bubble.textContent = '已记住这张脸';
+            try { stage.setAttribute('data-dir', 'done'); } catch (e) {}
+            playBlurTransition(stage, function () {});
+            setTimeout(function () {
+              closeCamera();
+              closeMask(got.mask);
+              toast('已记住这张脸，下次可直接扫脸登录', 'ok');
+              refreshEntry();
+              refreshFaceStatus();
+            }, 560);
+          } else {
+            autoSnap = false;
+            stableTicks = 0;
+            busy = false;
+            snapBtn.disabled = false;
+            snapBtn.textContent = '重拍';
+            bubble.textContent = '这次没成功，可以调整姿势再拍一次';
+            toast(bindErrorText(r), 'err');
+          }
+        }).catch(function () {
+          autoSnap = false;
+          stableTicks = 0;
+          busy = false;
+          snapBtn.disabled = false;
+          snapBtn.textContent = '重拍';
+          toast('网络异常，请重试', 'err');
+        });
+      });
+    }
+
+    /* 实时监测：脸进框内且画面合格后，1.2 秒倒计时自动拍（也可随时手动点拍照） */
+    function tick() {
+      if (aborted || busy || !autoSnap) return;
+      var q = frameQuality(video);
+      var desc = extractDescriptor(video, true);
+      var issue = qualityIssue(q, desc);
+      if (issue) {
+        stableTicks = 0;
+        bubble.textContent = issue;
+        bar.style.width = '30%';
+        return;
+      }
+      stableTicks++;
+      if (stableTicks < 3) {
+        bubble.textContent = '很好，保持不动…';
+        return;
+      }
+      var left = 3 - (stableTicks - 3);
+      if (left > 0) {
+        bubble.textContent = '保持不动，马上自动拍照（' + left + '）';
+        bar.style.width = (30 + (3 - left) * 20) + '%';
+        return;
+      }
+      shot();
+    }
+
+    snapBtn.onclick = function () { autoSnap = false; stableTicks = 0; shot(); };
+
+    bar.style.width = '8%';
+    bubble.textContent = '正在启动摄像头…';
+    openCamera(video).then(function () {
+      return waitVideoReady(video);
+    }).then(function () {
+      if (aborted) return;
+      bar.style.width = '30%';
+      bubble.textContent = '请把脸放进圆圈，正对镜头';
+      snapBtn.disabled = false;
+      watchTimer = setInterval(tick, 400);
+    }).catch(function (err) {
+      if (aborted) return;
+      var msg = '摄像头启动失败';
+      var name = err && err.name;
+      if (name === 'NotAllowedError') msg = '您拒绝了摄像头权限，请在浏览器设置中允许后重试';
+      else if (name === 'NotFoundError') msg = '未检测到摄像头设备';
+      else if (err && err.message) msg = err.message;
+      closeMask(got.mask);
+      toast(msg, 'err');
+    });
+  }
+
+  /* =====================================================================
      二、人脸管理面板（列表 / 删除）
      ===================================================================== */
   var bindState = { count: 0, faces: [] };
@@ -791,7 +1065,7 @@
         : '＋ 绑定新的人脸（' + faces.length + '/' + MAX_FACES + '）');
       addBtn.type = 'button';
       addBtn.disabled = faces.length >= MAX_FACES;
-      addBtn.onclick = function () { closeMask(got.mask); openBindWizard(); };
+      addBtn.onclick = function () { closeMask(got.mask); openSnapBind(); };
       body.appendChild(addBtn);
 
       var devBtn = el('button', 'gcf-btn ghost', '查看可直登设备');
@@ -1247,7 +1521,7 @@
       if (!loggedIn()) { toast('请先登录', 'err'); return; }
       api('list', {}, true).then(function (r) {
         var n = (r && r.ok && r.count) || 0;
-        if (n > 0) openFaceManager(); else openBindWizard();
+        if (n > 0) openFaceManager(); else openSnapBind();
       });
     };
 
@@ -1305,7 +1579,8 @@
 
   /* 对外暴露（便于调试与后台联动） */
   window.GCFaceLogin = {
-    openBind: openBindWizard,
+    openBind: openSnapBind,
+    openBindLegacy: openBindWizard,
     openManager: openFaceManager,
     openScan: openScanLogin,
     openDevices: openDeviceList,

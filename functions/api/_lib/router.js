@@ -25,6 +25,13 @@
 import { ERR, normalizeText, parseList, toInt, truncate } from './http.js';
 import { modelCaps, normalizeProvider, DEFAULT_PROVIDER, PROVIDERS } from './upstream.js';
 
+/* ===== 全站统一模型（站长指令 2026-12）=====
+ * 无论前端传 tier / model / provider 是什么，也无论环境变量 AI_MODEL_* / ZHIPU_MODEL_*
+ * 配成什么，最终下发到上游的模型一律是 Kimi K2.6、上游一律是 kimi。
+ * 档位（tier）仍按输入自动判定，只影响 token 上限 / 超时 / 温度等参数，不影响模型选择。 */
+export const UNIFIED_MODEL = 'kimi-k2.6';
+export const UNIFIED_PROVIDER = 'kimi';
+
 export const TIERS = ['light', 'flagship', 'vision', 'code'];
 
 /**
@@ -136,7 +143,8 @@ export function tierModelFor(env, tier, provider) {
  */
 export function tierConfig(env, tier, provider) {
   var t = TIER_DEFAULTS[tier] || TIER_DEFAULTS.light;
-  var p = providerOrDefault(provider);
+  /* 全站统一上游：忽略传入 provider（zhipu 请求已在 chat.js 入口拦截） */
+  var p = UNIFIED_PROVIDER;
   var spec = (t.env && t.env[p]) || { key: t.envKey, alias: t.envAlias };
   var raw = '';
   if (env && spec.key && env[spec.key]) raw = env[spec.key];
@@ -147,7 +155,8 @@ export function tierConfig(env, tier, provider) {
     tier: tier,
     provider: p,
     label: t.label,
-    model: envModel || fallback,
+    /* 全站统一模型：忽略 envModel 覆盖与档位默认模型 */
+    model: UNIFIED_MODEL,
     envKey: spec.key || t.envKey,
     models: t.models,
     maxTokens: t.maxTokens,

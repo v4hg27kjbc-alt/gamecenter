@@ -34,7 +34,40 @@ const MAX_FACES = 2;              // 每账户最多两张人脸
 const MATCH_THRESHOLD = 0.78;     // 余弦相似度阈值（适配 face-api 128 维真实特征）
 const DESCRIPTOR_LEN = 128;
 const THUMB_MAX_CHARS = 90000;    // 缩略图上限（约 65KB）
+const PHOTO_MAX_CHARS = 260000;   // 人脸照片上限（约 190KB base64，640px JPEG 足够）
+const FACE_VALID_DAYS = 100;      // 人脸有效期（天）：超期必须重新采集，否则不能登录
 const ADMIN_LIST_KEY = 'face:admin:v1';
+
+/* ---------- 人脸有效期 / 照片工具（拍一张即记住 · 100 天续期） ---------- */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 以某个时间点为起点，往后推 FACE_VALID_DAYS 天的到期时间（ISO） */
+function faceExpireAt(baseIso) {
+  const t = Date.parse(baseIso || '') || Date.now();
+  return new Date(t + FACE_VALID_DAYS * DAY_MS).toISOString();
+}
+
+/** 人脸老化状态：到期时间、剩余天数、是否过期、是否被后台要求重提 */
+function faceAging(f) {
+  const base = f.photoAt || f.updatedAt || f.createdAt || '';
+  const exp = f.expireAt || faceExpireAt(base);
+  const leftMs = (Date.parse(exp) || 0) - Date.now();
+  return {
+    expireAt: exp,
+    daysLeft: Math.floor(leftMs / DAY_MS),
+    expired: leftMs <= 0,
+    forceReface: !!f.forceReface
+  };
+}
+
+/** 只接受 data:image/* 的 base64 照片，避免写入脏数据 */
+function cleanPhoto(v) {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!s) return '';
+  if (s.length > PHOTO_MAX_CHARS) return '__too_large__';
+  if (!/^data:image\/(png|jpeg|jpg|webp)/i.test(s)) return '__bad_format__';
+  return s;
+}
 
 /* ---------------- 基础工具 ---------------- */
 
@@ -366,18 +399,60 @@ export async function onRequest(context) {
     const thumb = typeof body.thumb === 'string' ? body.thumb : '';
     if (thumb && thumb.length > THUMB_MAX_CHARS) return bad('thumb_too_large', '人脸缩略图数据过大');
 
+    /* 人脸照片（拍一张即记住）：只落 KV，普通接口不下发，仅后台可查 */
+    let photo = cleanPhoto(body.photo);
+    if (photo === '__too_large__') return bad('photo_too_large', '人脸照片数据过大，请重拍');
+    if (photo === '__bad_format__') return bad('bad_photo', '人脸照片格式不正确，请重拍');
+    if (!photo && thumb && /^data:image\//i.test(thumb)) photo = thumb;
+
     const rec = await readFaceUser(kv, payload.u);
     const active = rec.faces.filter(f => f.status !== 'deleted');
-    if (active.length >= MAX_FACES) {
-      return bad('face_limit', '每个账户最多绑定 ' + MAX_FACES + ' 张人脸，请先删除一张再绑定');
-    }
 
-    // 查重：与已绑人脸过于相似则拒绝，避免同一张脸占两个名额
+    // 同一张脸再次采集 = 更新并续期（不占用新名额），满足「重新提交 / 100 天续期」
+    let renewTarget = null, renewScore = 0;
     for (const f of active) {
       const v = decodeDescriptor(f.descriptor);
-      if (v && cosine(v, desc) >= 0.92) {
-        return bad('face_duplicate', '这张人脸已绑定过，请换一张人脸或删除旧记录');
+      if (!v) continue;
+      const s = cosine(v, desc);
+      if (s >= 0.92 && s > renewScore) { renewScore = s; renewTarget = f; }
+    }
+    const now = nowIso();
+    if (renewTarget) {
+      renewTarget.descriptor = encodeDescriptor(desc);
+      renewTarget.label = String(body.label || renewTarget.label || '人脸').slice(0, 24);
+      if (photo) {
+        renewTarget.photo = photo;
+        renewTarget.thumb = thumb || photo;
+        renewTarget.photoAt = now;
+      } else if (thumb) {
+        renewTarget.thumb = thumb;
       }
+      renewTarget.updatedAt = now;
+      renewTarget.expireAt = faceExpireAt(renewTarget.photoAt || now);
+      renewTarget.forceReface = false;
+      renewTarget.version = (renewTarget.version || 1) + 1;
+      await writeFaceUser(kv, rec);
+      await touchAdminIndex(kv, payload.u, rec.faces.filter(f => f.status !== 'deleted'));
+      const aging0 = faceAging(renewTarget);
+      return json({
+        ok: true,
+        renewed: true,
+        face: {
+          faceId: renewTarget.faceId,
+          label: renewTarget.label,
+          createdAt: renewTarget.createdAt,
+          status: renewTarget.status,
+          photoAt: renewTarget.photoAt || '',
+          expireAt: aging0.expireAt,
+          daysLeft: aging0.daysLeft
+        },
+        count: active.length,
+        max: MAX_FACES
+      });
+    }
+
+    if (active.length >= MAX_FACES) {
+      return bad('face_limit', '每个账户最多绑定 ' + MAX_FACES + ' 张人脸，请先删除一张再绑定');
     }
 
     // 账号信息（用户名，供后台管理展示）
@@ -393,9 +468,13 @@ export async function onRequest(context) {
       username: username,
       label: String(body.label || ('人脸 ' + (active.length + 1))).slice(0, 24),
       descriptor: encodeDescriptor(desc),
-      thumb: thumb,                                  // 后台管理预览用
+      thumb: thumb || photo,                          // 后台管理预览用（小图）
+      photo: photo,                                   // 人脸照片（大图，仅后台可查）
+      photoAt: photo ? nowIso() : '',
       createdAt: nowIso(),
       updatedAt: nowIso(),
+      expireAt: faceExpireAt(nowIso()),               // 100 天有效期
+      forceReface: false,                             // 后台可置 true 强制重提
       status: 'active',
       version: 1,
       source: body.source || 'web-camera',
@@ -414,7 +493,10 @@ export async function onRequest(context) {
 
     return json({
       ok: true,
-      face: { faceId: face.faceId, label: face.label, createdAt: face.createdAt, status: face.status },
+      face: {
+        faceId: face.faceId, label: face.label, createdAt: face.createdAt, status: face.status,
+        photoAt: face.photoAt, expireAt: face.expireAt, daysLeft: FACE_VALID_DAYS
+      },
       count: active.length + 1,
       max: MAX_FACES
     });
@@ -517,7 +599,25 @@ export async function onRequest(context) {
       }, 401);
     }
 
-    // 登录成功：刷新设备活跃信息
+    /* 有效期 / 强制重提闸门：不通过就要求重新拍照，不允许继续登录 */
+  const aging = faceAging(bestFace);
+  if (aging.forceReface || aging.expired) {
+    return json({
+      ok: false,
+      error: aging.forceReface ? 'face_reface_required' : 'face_expired',
+      needUpdate: true,
+      daysLeft: aging.daysLeft,
+      expireAt: aging.expireAt,
+      forceReface: aging.forceReface,
+      hint: aging.forceReface
+        ? '后台要求你重新采集一次人脸照片：请先用手机号验证码登录，然后在「我的」里重新拍照'
+        : '你的人脸信息已超过 ' + FACE_VALID_DAYS + ' 天未更新，请重新拍照后继续使用',
+      score: Number(best.toFixed(4)),
+      logout: true
+    }, 401);
+  }
+
+  // 登录成功：刷新设备活跃信息
     dev.lastLoginAt = nowIso();
     dev.loginCount = (dev.loginCount || 0) + 1;
     dev.ip = ip;
@@ -540,7 +640,7 @@ export async function onRequest(context) {
       token: await issueToken(env, dev.uid, 30),
       uid: dev.uid,
       profile: profile,
-      face: { faceId: bestFace.faceId, label: bestFace.label },
+      face: { faceId: bestFace.faceId, label: bestFace.label, daysLeft: aging.daysLeft, expireAt: aging.expireAt },
       score: Number(best.toFixed(4))
     });
   }
@@ -607,6 +707,56 @@ export async function onRequest(context) {
     });
   }
 
+  /* ---- 后台管理：查看人脸照片（大图，需管理令牌） ---- */
+  if (action === 'admin-face-photo') {
+    const tk = (request.headers.get('X-Admin-Token') || body.adminToken || '').trim();
+    const exp = (env && env.ADMIN_TOKEN) || '';
+    if (!exp || tk !== exp) return bad('unauthorized', '无后台访问权限', 401);
+    const uid = String(body.uid || url.searchParams.get('uid') || '').trim();
+    const faceId = String(body.faceId || url.searchParams.get('faceId') || '').trim();
+    if (!uid || !faceId) return bad('bad_param', '缺少 uid 或 faceId');
+    const rec = await readFaceUser(kv, uid);
+    const f = (rec.faces || []).find(x => x.faceId === faceId);
+    if (!f) return bad('not_found', '未找到该人脸记录', 404);
+    return json({
+      ok: true, uid: uid, faceId: f.faceId, label: f.label || '',
+      photo: f.photo || f.thumb || '', thumb: f.thumb || '',
+      photoAt: f.photoAt || '', expireAt: faceAging(f).expireAt, daysLeft: faceAging(f).daysLeft
+    });
+  }
+
+  /* ---- 后台管理：人脸处置（强制重提 / 解除强制 / 删除 / 续期） ---- */
+  if (action === 'admin-face-ctl') {
+    const tk = (request.headers.get('X-Admin-Token') || body.adminToken || '').trim();
+    const exp = (env && env.ADMIN_TOKEN) || '';
+    if (!exp || tk !== exp) return bad('unauthorized', '无后台访问权限', 401);
+    const uid = String(body.uid || '').trim();
+    const faceId = String(body.faceId || '').trim();
+    const op = String(body.op || '').trim();
+    if (!uid || !op) return bad('bad_param', '缺少 uid 或 op');
+    if (['force-reface', 'clear-force', 'delete', 'renew'].indexOf(op) < 0) {
+      return bad('bad_op', '不支持的操作：' + op);
+    }
+    const rec = await readFaceUser(kv, uid);
+    const list = rec.faces || [];
+    const targets = faceId ? list.filter(f => f.faceId === faceId) : list.filter(f => f.status !== 'deleted');
+    if (!targets.length) return bad('not_found', '未找到该人脸记录', 404);
+    let touched = 0;
+    for (const f of targets) {
+      if (op === 'force-reface') { f.forceReface = true; f.updatedAt = nowIso(); }
+      else if (op === 'clear-force') { f.forceReface = false; f.updatedAt = nowIso(); }
+      else if (op === 'delete') { f.status = 'deleted'; f.forceReface = false; f.updatedAt = nowIso(); }
+      else if (op === 'renew') {
+        f.photoAt = nowIso(); f.updatedAt = f.photoAt;
+        f.expireAt = faceExpireAt(f.photoAt); f.forceReface = false;
+      }
+      touched++;
+    }
+    await writeFaceUser(kv, rec);
+    await touchAdminIndex(kv, uid, rec.faces.filter(f => f.status !== 'deleted'));
+    return json({ ok: true, op: op, touched: touched, left: rec.faces.filter(f => f.status !== 'deleted').length });
+  }
+
   /* ---- 后台管理：人脸 + 设备清单（预留，需管理令牌） ---- */
   if (action === 'admin-list') {
     const adminToken = (request.headers.get('X-Admin-Token') || body.adminToken || '').trim();
@@ -620,10 +770,17 @@ export async function onRequest(context) {
       users.push({
         uid: rec.uid,
         username: rec.username,
-        faces: rec.faces.filter(f => f.status !== 'deleted').map(f => ({
-          faceId: f.faceId, label: f.label, thumb: f.thumb || '',
-          createdAt: f.createdAt, status: f.status, device: f.device || null
-        })),
+        faces: rec.faces.filter(f => f.status !== 'deleted').map(f => {
+          const ag = faceAging(f);
+          return {
+            faceId: f.faceId, label: f.label, thumb: f.thumb || '',
+            hasPhoto: !!(f.photo || f.thumb),
+            photoAt: f.photoAt || '', expireAt: ag.expireAt,
+            daysLeft: ag.daysLeft, expired: ag.expired, forceReface: ag.forceReface,
+            createdAt: f.createdAt, updatedAt: f.updatedAt || '', status: f.status,
+            device: f.device || null
+          };
+        }),
         devices: rec.devices || []
       });
     }
