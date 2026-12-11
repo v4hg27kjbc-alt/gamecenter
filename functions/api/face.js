@@ -754,6 +754,18 @@ export async function onRequest(context) {
       else if (s > second) { second = s; }
     }
 
+    /* 维度不兼容：本次特征维度与全部历史模板都不同（引擎换代），直接提示重新录入而不是误判为不匹配 */
+    if (best < 0) {
+      return json({
+        ok: false,
+        error: 'face_dim_mismatch',
+        hint: '识别引擎已升级为更高精度模型，历史人脸模板需要重新采集一次：请用手机号验证码登录后在「我的」里重新绑定人脸',
+        dim: frames[0].length,
+        engine: spec.label,
+        logout: true
+      }, 401);
+    }
+
     if (best < spec.threshold) {
       return json({
         ok: false,
