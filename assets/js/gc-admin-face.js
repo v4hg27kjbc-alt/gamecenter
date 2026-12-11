@@ -30,12 +30,30 @@
     el.style.color = isErr ? '#b91c1c' : '';
   }
 
+  /* 照片地址归一化：data URL（base64 内联）与普通 URL（绝对/协议相对/根相对/相对）都要能显示 */
   function imgSrc(u) {
     if (!u) return '';
-    var s = String(u);
-    if (/^data:/i.test(s) || /^https?:/i.test(s)) return s;
+    var s = String(u).trim();
+    if (!s) return '';
+    // data URL / blob URL 原样使用（不拼接主站域名，否则必然 404）
+    if (/^(data|blob):/i.test(s)) return s;
+    if (/^https?:\/\//i.test(s)) return s;
+    if (/^\/\//.test(s)) return 'https:' + s;
     if (s.charAt(0) === '/') return C.mainBase() + s;
-    return s;
+    // 相对路径按主站根目录解析，避免被解析成后台站自身路径
+    return C.mainBase() + '/' + s.replace(/^\.\//, '');
+  }
+
+  /* 缩略图加载失败兜底：隐藏坏图并显示占位，绝不显示系统碎图图标 */
+  function thumbFail(img) {
+    if (!img) return;
+    img.style.display = 'none';
+    var box = img.parentNode;
+    var ph = box && box.querySelector ? box.querySelector('.face-thumb-empty') : null;
+    if (ph) {
+      ph.classList.remove('hidden');
+      ph.textContent = '加载失败';
+    }
   }
 
   function activeFaces(user) {
@@ -127,7 +145,20 @@
         var f = fs[j] || {};
         rows++;
         var cls = dayClass(f);
-        var thumb = f.thumb ? imgSrc(f.thumb) : '';
+        var thumb = imgSrc(f.thumb || '');
+        var thumbAct = ' data-op="photo" data-uid="' + C.esc(u.uid || '') + '" data-face="' + C.esc(f.faceId || '') + '"';
+        var thumbCell;
+        if (thumb) {
+          thumbCell = '<span class="face-thumb-wrap"' + thumbAct + '>' +
+            '<img class="face-thumb" src="' + C.esc(thumb) + '" alt="人脸缩略图" loading="lazy" decoding="async" onerror="window.GcFaceAdmin && window.GcFaceAdmin.thumbFail(this)">' +
+            '<span class="face-thumb-empty hidden">加载失败</span>' +
+            '</span>';
+        } else if (f.hasPhoto) {
+          // 有照片但接口未回传缩略图：给可点击占位，点开走接口取大图
+          thumbCell = '<span class="face-thumb-wrap"' + thumbAct + '><span class="face-thumb-empty">点击加载</span></span>';
+        } else {
+          thumbCell = '<span class="face-thumb-wrap"><span class="face-thumb-empty">无照片</span></span>';
+        }
         html.push(
           '<tr>' +
           '<td class="face-cell-user">' +
@@ -137,9 +168,7 @@
           '</td>' +
           '<td><span class="face-label">' + C.esc(f.label || '人脸') + '</span>' +
           '<span class="face-fid">' + C.esc(f.faceId || '—') + '</span></td>' +
-          '<td>' + (thumb
-            ? '<img class="face-thumb" src="' + C.esc(thumb) + '" alt="人脸缩略图" data-op="photo" data-uid="' + C.esc(u.uid || '') + '" data-face="' + C.esc(f.faceId || '') + '">'
-            : '<div class="face-thumb-empty">无照片</div>') + '</td>' +
+          '<td>' + thumbCell + '</td>' +
           '<td style="font-size:12.5px;white-space:nowrap;">' + C.esc(C.fmtTime(f.photoAt)) + '</td>' +
           '<td style="font-size:12.5px;white-space:nowrap;">' + C.esc(C.fmtTime(f.expireAt)) + '</td>' +
           '<td><span class="face-day-badge ' + cls + '">' + C.esc(dayText(f)) + '</span></td>' +
@@ -209,11 +238,28 @@
 
   /* ---------- 大图弹窗 ---------- */
   var Modal = {
+    /* 清空并预置占位（占位与图片互斥，避免空图框或残留碎图） */
+    empty: function (box, text) {
+      if (!box) return;
+      var old = box.querySelector ? box.querySelector('.face-photo-empty') : null;
+      if (old) old.parentNode.removeChild(old);
+      var ph = document.createElement('div');
+      ph.className = 'face-photo-empty';
+      ph.textContent = text || '暂无照片';
+      box.appendChild(ph);
+    },
     show: function (uid, faceId) {
       var m = $('facePhotoModal');
       if (!m) return;
       m.classList.remove('hidden');
-      if ($('facePhotoImg')) { $('facePhotoImg').src = ''; $('facePhotoImg').style.display = 'none'; }
+      var img = $('facePhotoImg');
+      if (img) {
+        img.onerror = null;
+        img.onload = null;
+        img.removeAttribute('src');
+        img.style.display = 'none';
+      }
+      Modal.empty(img && img.parentNode, '加载中…');
       if ($('facePhotoMeta')) $('facePhotoMeta').innerHTML = '加载中…';
       m.setAttribute('data-uid', uid || '');
       m.setAttribute('data-face', faceId || '');
@@ -221,17 +267,38 @@
     fill: function (d) {
       var img = $('facePhotoImg');
       var meta = $('facePhotoMeta');
-      var src = imgSrc(d.photo || d.thumb || '');
+      var box = img && img.parentNode;
+      var data = d || {};
+      var src = imgSrc(data.photo || data.thumb || '');
+      // 先清掉旧占位，按加载结果决定显示图片还是占位
+      Modal.empty(box, '加载中…');
       if (img) {
-        if (src) { img.src = src; img.style.display = 'block'; }
-        else { img.style.display = 'none'; }
+        img.onload = function () {
+          var ph = box && box.querySelector ? box.querySelector('.face-photo-empty') : null;
+          if (ph) ph.parentNode.removeChild(ph);
+          // 按原始比例显示，完整可见、不裁切
+          img.style.display = 'block';
+          img.classList.remove('face-photo-failed');
+        };
+        img.onerror = function () {
+          img.style.display = 'none';
+          img.classList.add('face-photo-failed');
+          Modal.empty(box, '照片加载失败');
+        };
+        if (src) {
+          img.style.display = 'block';
+          img.src = src;
+        } else {
+          img.style.display = 'none';
+          Modal.empty(box, '暂无照片');
+        }
       }
       if (meta) {
         meta.innerHTML =
-          '<div>人脸：<b>' + C.esc(d.faceId || $('facePhotoModal').getAttribute('data-face') || '—') + '</b></div>' +
-          '<div>采集时间：<b>' + C.esc(C.fmtTime(d.photoAt)) + '</b></div>' +
-          '<div>到期时间：<b>' + C.esc(C.fmtTime(d.expireAt)) + '</b></div>' +
-          '<div>剩余天数：<b>' + C.esc(d.daysLeft === undefined || d.daysLeft === null ? '—' : d.daysLeft + ' 天') + '</b></div>';
+          '<div>人脸：<b>' + C.esc(data.faceId || $('facePhotoModal').getAttribute('data-face') || '—') + '</b></div>' +
+          '<div>采集时间：<b>' + C.esc(C.fmtTime(data.photoAt)) + '</b></div>' +
+          '<div>到期时间：<b>' + C.esc(C.fmtTime(data.expireAt)) + '</b></div>' +
+          '<div>剩余天数：<b>' + C.esc(data.daysLeft === undefined || data.daysLeft === null ? '—' : data.daysLeft + ' 天') + '</b></div>';
       }
     },
     close: function () {
@@ -317,6 +384,8 @@
   window.GcFaceAdmin = {
     show: show,
     reload: function () { load(false); },
-    closePhoto: function () { Modal.close(); }
+    closePhoto: function () { Modal.close(); },
+    thumbFail: thumbFail,
+    imgSrc: imgSrc
   };
 })();

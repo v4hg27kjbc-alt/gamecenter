@@ -51,16 +51,31 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+.face-thumb-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  line-height: 0;
+  cursor: zoom-in;
+}
+
 .face-thumb {
   width: 56px;
   height: 56px;
   border-radius: 10px;
+  /* 固定方形框内等比缩放不拉伸：cover 保证不变形，完整方图也不裁切 */
   object-fit: cover;
+  object-position: center;
+  aspect-ratio: 1 / 1;
   border: 1px solid rgba(148, 163, 184, 0.45);
   background: rgba(148, 163, 184, 0.12);
   cursor: zoom-in;
   display: block;
 }
+
+.face-thumb-empty.hidden { display: none; }
 
 .face-thumb-empty {
   width: 56px;
@@ -143,11 +158,34 @@
   padding: 10px;
   min-height: 220px;
 }
+.face-photo-box {
+  /* 让图片区域可收缩，避免大图撑破卡片后被容器裁切 */
+  max-height: 64vh;
+  overflow: hidden;
+}
+
 .face-photo-box img {
+  /* 完整显示不裁切：按原始比例缩放到可用区域内 */
+  width: auto;
+  height: auto;
   max-width: 100%;
   max-height: 62vh;
+  object-fit: contain;
   border-radius: 8px;
   display: block;
+}
+
+.face-photo-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 200px;
+  border-radius: 10px;
+  border: 1px dashed rgba(148, 163, 184, 0.55);
+  color: var(--text-dim);
+  font-size: 12.5px;
+  background: rgba(148, 163, 184, 0.08);
 }
 .face-photo-meta {
   margin-top: 12px;
@@ -161,5 +199,5 @@
 
 @media (max-width: 720px) {
   .face-table td.face-cell-acts { min-width: 200px; }
-  .face-thumb, .face-thumb-empty { width: 46px; height: 46px; }
+  .face-thumb-wrap, .face-thumb, .face-thumb-empty { width: 46px; height: 46px; }
 }

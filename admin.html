@@ -7,11 +7,13 @@
 <link rel="icon" type="image/svg+xml" href="/favicon-badge.svg?v=34">
 <link rel="mask-icon" href="/favicon-badge.svg" color="#164a8a">
 <link rel="apple-touch-icon" href="/favicon-badge.svg">
-<!-- 新增后台能力样式（横排布局 / 公共 toast / 人脸管理 / AI 入口管理） -->
+<!-- 新增后台能力样式（统一浮层层级 / 横排布局 / 公共 toast / 人脸管理 / AI 入口管理 / 省流管理） -->
+<link rel="stylesheet" href="/assets/css/gc-layers.css?v=1">
 <link rel="stylesheet" href="/assets/css/gc-admin-layout.css?v=2">
 <link rel="stylesheet" href="/assets/css/gc-admin-common.css?v=1">
-<link rel="stylesheet" href="/assets/css/gc-admin-face.css?v=1">
+<link rel="stylesheet" href="/assets/css/gc-admin-face.css?v=2">
 <link rel="stylesheet" href="/assets/css/gc-admin-ai-entries.css?v=1">
+<link rel="stylesheet" href="/assets/css/gc-admin-data-saver.css?v=1">
 <style>
 /* aviation-admin 深色玻璃拟态 · 与民航收藏馆主网页视觉一致
    航空蓝深空背景 + 玻璃卡片 + 蓝紫渐变 AI 按钮 + 扫光光效 */
@@ -1457,6 +1459,7 @@ td.check-col { width: 34px; text-align: center; }
       <a href="#" class="nav-item nav-primary-item" data-page="goods" data-role="owner,admin">商品管理</a>
       <a href="#" class="nav-item nav-primary-item" data-page="face" data-role="owner,admin">人脸管理</a>
       <a href="#" class="nav-item nav-primary-item" data-page="aientries" data-role="owner,admin">AI 入口管理</a>
+      <a href="#" class="nav-item nav-primary-item" data-page="datasaver" data-role="owner,admin">省流管理</a>
       <button type="button" class="nav-divider nav-more-toggle" id="navMoreToggle" aria-expanded="true" aria-controls="navMoreGroup" title="展开 / 收起更多功能">
         <span>更多</span>
         <svg class="nav-more-chev" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
@@ -2757,6 +2760,78 @@ td.check-col { width: 34px; text-align: center; }
         </div>
         <p id="aieEmpty" class="empty hidden">暂无 AI 入口，点「新增入口」添加</p>
       </section>
+
+      <!-- 省流 / 流量管理（新增分区，逻辑见 assets/js/gc-admin-data-saver.js） -->
+      <section id="page-datasaver" class="page hidden">
+        <div class="toolbar">
+          <div>
+            <div class="toolbar-title">省流管理 · 全站流量策略</div>
+            <p class="sub-note">
+              省流开关已从前端页面移除，访客看不到任何开关按钮，也不能自行开启；只在这里开启后，主站前端才会在启动时静默读取并执行。
+              配置落主站 KV <code>site:data-saver:v1</code>，接口 <code>/api/data-saver</code>，保存需请求头 <code>X-Admin-Token</code>。
+            </p>
+          </div>
+          <div class="toolbar-right ds-toolbar-actions">
+            <button class="btn btn-ghost" id="dsRefreshBtn" type="button">刷新</button>
+            <span id="dsDirty" class="ds-dirty hidden">有未保存修改</span>
+            <button class="btn btn-primary" id="dsSaveBtn" type="button">保存配置</button>
+          </div>
+        </div>
+
+        <div class="ds-notice">
+          <div>
+            <b>开启后对访客是静默生效的：前端不显示任何省流入口、不弹提示，只在启动时读取本配置。</b>
+            <div>关闭时前端完全不执行省流逻辑，行为与原来一致。仅合并只读 <code>GET /api/*</code>，写操作永远原样透传，不会丢数据、不会改顺序。</div>
+          </div>
+        </div>
+
+        <div id="dsStatus" class="list-status"></div>
+
+        <div class="ds-panel">
+          <div class="ds-panel-title">全站省流总开关</div>
+          <div class="ds-panel-desc">关闭：前端不加载任何省流逻辑，访客视角与未上线该功能时完全一致。</div>
+
+          <div class="ds-switch-row">
+            <div class="ds-switch-text">
+              <div class="ds-switch-title">对全站访客启用省流</div>
+              <div class="ds-hint">只影响只读接口请求的合并发送，不改变页面内容与权限。</div>
+            </div>
+            <label class="ds-switch" for="dsEnabled">
+              <input type="checkbox" id="dsEnabled">
+              <span class="ds-slider"></span>
+            </label>
+          </div>
+
+          <div class="ds-switch-row">
+            <div class="ds-switch-text">
+              <div class="ds-state-row">
+                <span id="dsState" class="ds-state off">全站省流：已关闭</span>
+                <span id="dsKv" class="ds-kv">KV：—</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="ds-switch-row" style="align-items:flex-start">
+            <div class="ds-field">
+              <label for="dsBatchMs">请求合并窗口（毫秒）</label>
+              <input class="ds-input" id="dsBatchMs" type="number" min="100" max="3000" step="50" value="600">
+              <div class="ds-hint">范围 100–3000，默认 600。窗口越大越省流量，首屏数据出现会稍慢。</div>
+            </div>
+          </div>
+
+          <div class="ds-switch-row" style="align-items:flex-start">
+            <div class="ds-field" style="width:100%">
+              <label for="dsNote">备注（仅后台可见）</label>
+              <textarea class="ds-textarea" id="dsNote" rows="2" maxlength="200" placeholder="例如：月末流量紧张，临时开启"></textarea>
+            </div>
+          </div>
+
+          <div class="ds-meta">
+            <div id="dsUpdated" class="ds-kv">最后保存：—</div>
+            <div class="ds-kv">配置键：site:data-saver:v1　接口：/api/data-saver（GET 公开只读，POST 需 X-Admin-Token）</div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 </div>
@@ -3119,7 +3194,7 @@ td.check-col { width: 34px; text-align: center; }
   function switchPage(name) {
     // 敏感面板前置身份验证（登录密码）
     if (typeof requireGate === 'function' && !requireGate(name)) return;
-    var pages = ['dashboard', 'sms', 'token', 'users', 'tempaccounts', 'trialfb', 'coupons', 'billing', 'maint', 'banners', 'ads', 'toasts', 'goods', 'face', 'aientries', 'feedbacks', 'recommendations', 'ops', 'notices', 'trash', 'vault', 'sites', 'settings'];
+    var pages = ['dashboard', 'sms', 'token', 'users', 'tempaccounts', 'trialfb', 'coupons', 'billing', 'maint', 'banners', 'ads', 'toasts', 'goods', 'face', 'aientries', 'datasaver', 'feedbacks', 'recommendations', 'ops', 'notices', 'trash', 'vault', 'sites', 'settings'];
     for (var i = 0; i < pages.length; i++) {
       var pg = $('page-' + pages[i]);
       if (pg) pg.classList.toggle('hidden', pages[i] !== name);
@@ -3128,7 +3203,7 @@ td.check-col { width: 34px; text-align: center; }
     for (var j = 0; j < navs.length; j++) {
       navs[j].classList.toggle('active', navs[j].getAttribute('data-page') === name);
     }
-    var titles = { dashboard: '数据看板', sms: '收发模块', token: 'Token 用量', users: '用户管理', tempaccounts: '临时账户', trialfb: '内测反馈', coupons: '券码管理', billing: '收费管理', maint: '维护控制', banners: '横幅管理', ads: '广告管理', toasts: '通知管理', goods: '商品管理', face: '人脸管理', aientries: 'AI 入口管理', feedbacks: '反馈管理', recommendations: '推荐机型', ops: '运营选题', notices: '公告管理', trash: '回收站', vault: '密钥保险柜', sites: '站点管理', settings: '系统设置' };
+    var titles = { dashboard: '数据看板', sms: '收发模块', token: 'Token 用量', users: '用户管理', tempaccounts: '临时账户', trialfb: '内测反馈', coupons: '券码管理', billing: '收费管理', maint: '维护控制', banners: '横幅管理', ads: '广告管理', toasts: '通知管理', goods: '商品管理', face: '人脸管理', aientries: 'AI 入口管理', datasaver: '省流管理', feedbacks: '反馈管理', recommendations: '推荐机型', ops: '运营选题', notices: '公告管理', trash: '回收站', vault: '密钥保险柜', sites: '站点管理', settings: '系统设置' };
     $('pageTitle').textContent = titles[name] || '';
     if (name === 'dashboard') { loadStats(); renderTrend(); renderRecent(); renderNotes(); refreshLivePanels(); }
     if (name === 'sms') renderSmsPage();
@@ -3146,6 +3221,7 @@ td.check-col { width: 34px; text-align: center; }
     if (name === 'goods') renderGoodsPage();
     if (name === 'face' && window.GcFaceAdmin) window.GcFaceAdmin.show();
     if (name === 'aientries' && window.GcAiEntriesAdmin) window.GcAiEntriesAdmin.show();
+    if (name === 'datasaver' && window.GcDataSaverAdmin) window.GcDataSaverAdmin.show();
     if (name === 'feedbacks') loadFeedbacks();
     if (name === 'recommendations') loadRecommendations(false);
     if (name === 'ops') loadOpsTopics();
@@ -8336,10 +8412,12 @@ td.check-col { width: 34px; text-align: center; }
   window.gcApplyActLayout = apply;
 })();
 </script>
-<!-- 新增后台能力脚本：公共能力 → 横排布局 → 人脸管理 → AI 入口管理 -->
+<!-- 新增后台能力脚本：统一浮层层级 → 公共能力 → 横排布局 → 人脸管理 → AI 入口管理 → 省流管理 -->
+<script src="/assets/js/gc-layers.js?v=1"></script>
 <script src="/assets/js/gc-admin-common.js?v=1"></script>
 <script src="/assets/js/gc-admin-layout.js?v=1"></script>
-<script src="/assets/js/gc-admin-face.js?v=1"></script>
+<script src="/assets/js/gc-admin-face.js?v=2"></script>
 <script src="/assets/js/gc-admin-ai-entries.js?v=1"></script>
+<script src="/assets/js/gc-admin-data-saver.js?v=1"></script>
 </body>
 </html>
