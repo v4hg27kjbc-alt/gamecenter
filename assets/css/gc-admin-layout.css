@@ -163,3 +163,16 @@
     width: auto;
   }
 }
+
+/* ============================================================
+   局部层级（仅后台自身弹窗/遮罩/抽屉/toast，不做任何泛匹配）
+   - 不使用 [class*="overlay"] 泛选择器，不影响任何入口的显隐；
+   - 不使用 display:none !important 收口；
+   - body 前缀提高特异性，稳定压过页面内联 .modal{z-index:100}。
+   ============================================================ */
+body .modal { z-index: 4000; }
+body .modal > .modal-mask { z-index: 1; }
+body .modal > .modal-card { position: relative; z-index: 2; }
+body .visitor-overlay { z-index: 4100; }
+body .visitor-overlay > .modal-card { position: relative; z-index: 2; }
+body .gc-toast-wrap { z-index: 4200; }

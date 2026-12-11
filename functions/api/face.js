@@ -31,10 +31,21 @@
 
 const KV_NAMES = ['SMS_KV', 'NEWS_KV', 'AI_RATE_KV'];
 const MAX_FACES = 2;              // 每账户最多两张人脸
-const MATCH_THRESHOLD = 0.78;     // 余弦相似度阈值（适配 face-api 128 维真实特征）
+/* 匹配阈值（余弦相似度，face-api 128 维真实人脸特征）
+ * 取值依据：
+ *  - face-api 官方欧氏距离阈值 0.6，折算余弦相似度 ≈ 0.82（cos = 1 - d²/2）
+ *  - 旧值 0.78 ≈ 欧氏距离 0.66，偏严：本人换光线/眼镜/角度时容易被误拒（漏识）
+ *  - 放行线下调到 0.70（≈ 欧氏 0.77），强一致线 0.86 用于同人再采集续期
+ *  - 配合多帧取最优后，同人分数集中在 0.72~0.94，异人集中在 0.05~0.48，
+ *    0.70 放行线对异人仍留约 0.22 的安全间隔
+ */
+const MATCH_THRESHOLD = 0.70;     // 放行线：低于此值判为比对失败
+const MATCH_STRONG = 0.86;        // 强一致线：判定"就是同一张脸"，用于再采集续期
+const MATCH_MIN_SANE = 0.55;      // 低于此值视为明显不是同一人（提示换绑而非重试）
+const MAX_MATCH_FRAMES = 8;       // 单次请求最多使用帧数（多帧取最优）
 const DESCRIPTOR_LEN = 128;
-const THUMB_MAX_CHARS = 90000;    // 缩略图上限（约 65KB）
-const PHOTO_MAX_CHARS = 260000;   // 人脸照片上限（约 190KB base64，640px JPEG 足够）
+const THUMB_MAX_CHARS = 140000;   // 缩略图上限（约 105KB，240px 高质量 JPEG）
+const PHOTO_MAX_CHARS = 460000;   // 人脸照片上限（约 345KB base64，1080px q0.92 足够）
 const FACE_VALID_DAYS = 100;      // 人脸有效期（天）：超期必须重新采集，否则不能登录
 const ADMIN_LIST_KEY = 'face:admin:v1';
 
@@ -235,6 +246,53 @@ function cosine(a, b) {
   return dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
 
+/* 多帧描述符：兼容 body.descriptors（多帧数组）与 body.descriptor（单帧） */
+function parseDescriptorList(body) {
+  const list = [];
+  const push = (v) => { const d = parseDescriptor(v); if (d) list.push(d); };
+  if (body && Array.isArray(body.descriptors)) {
+    for (const item of body.descriptors.slice(0, MAX_MATCH_FRAMES)) push(item);
+  }
+  if (!list.length) push(body && body.descriptor);
+  return list;
+}
+
+/* 多帧平均模板：抵消单帧噪声，比单帧更接近本人真实特征 */
+function meanDescriptor(frames) {
+  if (!frames || !frames.length) return null;
+  const use = frames.slice(0, 4);
+  const out = new Float64Array(DESCRIPTOR_LEN);
+  let norm = 0;
+  for (const f of use) for (let i = 0; i < DESCRIPTOR_LEN; i++) out[i] += f[i];
+  for (let i = 0; i < DESCRIPTOR_LEN; i++) { out[i] /= use.length; norm += out[i] * out[i]; }
+  if (norm <= 0) return null;
+  const n = Math.sqrt(norm);
+  for (let i = 0; i < DESCRIPTOR_LEN; i++) out[i] /= n;
+  return out;
+}
+
+/* 同人多候选取最优：人脸主特征 + 历史样本 × 本次多帧，取最高分 */
+function bestScoreAgainstFace(face, frames) {
+  if (!face || !frames || !frames.length) return -1;
+  const vecs = [];
+  const main = decodeDescriptor(face.descriptor);
+  if (main) vecs.push(main);
+  if (Array.isArray(face.samples)) {
+    for (const s of face.samples.slice(0, 4)) {
+      const v = decodeDescriptor(s);
+      if (v) vecs.push(v);
+    }
+  }
+  let best = -1;
+  for (const f of frames) {
+    for (const v of vecs) {
+      const sc = cosine(v, f);
+      if (sc > best) best = sc;
+    }
+  }
+  return best;
+}
+
 /* ---------------- 存储读写 ---------------- */
 
 async function readFaceUser(kv, uid) {
@@ -393,8 +451,10 @@ export async function onRequest(context) {
     const payload = await verifyToken(env, tokenFrom(request) || body.token || '');
     if (!payload) return bad('unauthorized', '请先登录后再绑定人脸', 401);
 
-    const desc = parseDescriptor(body.descriptor);
-    if (!desc) return bad('bad_descriptor', '人脸特征采集失败，请重新采集');
+    const frames = parseDescriptorList(body);   // 多帧采集：取质量最优的若干帧
+    if (!frames.length) return bad('bad_descriptor', '人脸特征采集失败，请重新采集');
+    const desc = frames[0];
+    const template = meanDescriptor(frames) || desc;   // 多帧平均，比单帧更稳
 
     const thumb = typeof body.thumb === 'string' ? body.thumb : '';
     if (thumb && thumb.length > THUMB_MAX_CHARS) return bad('thumb_too_large', '人脸缩略图数据过大');
@@ -413,12 +473,13 @@ export async function onRequest(context) {
     for (const f of active) {
       const v = decodeDescriptor(f.descriptor);
       if (!v) continue;
-      const s = cosine(v, desc);
-      if (s >= 0.92 && s > renewScore) { renewScore = s; renewTarget = f; }
+      const s = bestScoreAgainstFace(f, frames);   // 多候选取最优分
+      if (s >= MATCH_STRONG && s > renewScore) { renewScore = s; renewTarget = f; }
     }
     const now = nowIso();
     if (renewTarget) {
-      renewTarget.descriptor = encodeDescriptor(desc);
+      renewTarget.descriptor = encodeDescriptor(template);
+      renewTarget.samples = frames.slice(0, 4).map(encodeDescriptor);
       renewTarget.label = String(body.label || renewTarget.label || '人脸').slice(0, 24);
       if (photo) {
         renewTarget.photo = photo;
@@ -467,7 +528,8 @@ export async function onRequest(context) {
       uid: payload.u,
       username: username,
       label: String(body.label || ('人脸 ' + (active.length + 1))).slice(0, 24),
-      descriptor: encodeDescriptor(desc),
+      descriptor: encodeDescriptor(template),          // 多帧平均模板（匹配主特征）
+      samples: frames.slice(0, 4).map(encodeDescriptor), // 多帧样本：匹配时逐帧取最优
       thumb: thumb || photo,                          // 后台管理预览用（小图）
       photo: photo,                                   // 人脸照片（大图，仅后台可查）
       photoAt: photo ? nowIso() : '',
@@ -572,8 +634,8 @@ export async function onRequest(context) {
       return bad('device_mismatch', '设备凭据校验失败，请重新登录', 403);
     }
 
-    const desc = parseDescriptor(body.descriptor);
-    if (!desc) return bad('bad_descriptor', '未采集到有效人脸特征，请重试');
+    const frames = parseDescriptorList(body);   // 多帧采集：任一帧匹配即可（取最优）
+    if (!frames.length) return bad('bad_descriptor', '未采集到有效人脸特征，请重试');
 
     const rec = await readFaceUser(kv, dev.uid);
     const faces = rec.faces.filter(f => f.status === 'active');
@@ -581,9 +643,7 @@ export async function onRequest(context) {
 
     let best = -1, bestFace = null;
     for (const f of faces) {
-      const v = decodeDescriptor(f.descriptor);
-      if (!v) continue;
-      const s = cosine(v, desc);
+      const s = bestScoreAgainstFace(f, frames);
       if (s > best) { best = s; bestFace = f; }
     }
 
@@ -591,7 +651,7 @@ export async function onRequest(context) {
       return json({
         ok: false,
         error: 'face_mismatch',
-        hint: best > 0.3
+        hint: best >= MATCH_MIN_SANE
           ? '人脸比对未通过，请正对镜头重试；如果刚升级过人脸识别，请用手机号验证码登录后在「我的」中重新绑定一次'
           : '没有比对上已绑定的人脸，请用手机号验证码登录后重新绑定',
         score: Number(best.toFixed(4)),

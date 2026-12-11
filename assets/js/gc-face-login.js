@@ -823,7 +823,7 @@
     row.appendChild(cancelBtn);
     panel.appendChild(row);
 
-    var aborted = false;
+    var aborted = false; var picking = false;
     var busy = false;
     var watchTimer = null;
     var stableTicks = 0;
@@ -873,7 +873,48 @@
       return Promise.resolve(null);
     }
 
+    function frameScore(q, desc) {
+      if (!desc) return -1;
+      if (!q) return 0.2;
+      var sc = 1;
+      if (q.level === 'dark' || q.level === 'bright') sc -= 0.5;
+      if (q.level === 'blur') sc -= 0.35;
+      if (q.sharp > 0) sc += Math.min(0.3, q.sharp / 40);
+      if (q.bright >= 90 && q.bright <= 190) sc += 0.15;
+      return sc;
+    }
+
+    // 多帧采样：连取多帧，挑「曝光+清晰度+可检出人脸」综合最优的那一帧，并保留多帧特征
+    function pickBestFrame(videoEl, tries, gap) {
+      return new Promise(function (resolve) {
+        var best = null, n = 0, all = [];
+        function step() {
+          var q = frameQuality(videoEl);
+          var d = extractDescriptor(videoEl, true);
+          if (d && all.length < 8) all.push(d);
+          var sc = frameScore(q, d);
+          if (d && (!best || sc > best.score)) best = { q: q, desc: d, score: sc, frames: all.slice(0, 8) };
+          n++;
+          if (n >= (tries || 3)) { resolve(best); return; }
+          setTimeout(step, gap || 140);
+        }
+        step();
+      });
+    }
+
     function shot() {
+      if (aborted || busy || picking) return;
+      picking = true;
+      snapBtn.disabled = true;
+      bubble.textContent = '正在挑最清晰的一帧…';
+      pickBestFrame(video, 3, 140).then(function (best) {
+        picking = false;
+        if (aborted) { snapBtn.disabled = false; return; }
+        finishShot(best ? best.q : null, best ? best.desc : null, best && best.frames ? best.frames : []);
+      });
+    }
+
+    function finishShot(q, desc, frames) {
       if (aborted || busy) return;
       busy = true;
       snapBtn.disabled = true;
@@ -887,8 +928,7 @@
           toast('人脸有点小，请靠近镜头一些再拍', 'err');
           return;
         }
-        var q = frameQuality(video);
-        var desc = extractDescriptor(video, true);
+        // q / desc / frames 由 shot() 的多帧采样给出（质量最优帧）
         var issue = qualityIssue(q, desc);
         if (issue) {
           busy = false;
@@ -897,7 +937,7 @@
           toast(issue, 'err');
           return;
         }
-        var photo = shotDataUrl(video, 640, 0.82, 200000);
+        var photo = shotDataUrl(video, 1080, 0.92, 420000);   // 采集边 1080px / q0.92，保留五官细节
         if (!photo) {
           busy = false;
           snapBtn.disabled = false;
@@ -905,13 +945,14 @@
           toast('照片生成失败，请重拍', 'err');
           return;
         }
-        var thumb = shotDataUrl(video, 160, 0.72, 60000) || captureThumb(video);
+        var thumb = shotDataUrl(video, 240, 0.86, 130000) || captureThumb(video);   // 缩略图 240px / q0.86，后台预览更清晰
 
         bar.style.width = '100%';
         bubble.textContent = '正在记住这张脸…';
 
         api('bind', {
           descriptor: desc,
+          descriptors: frames && frames.length ? frames : [desc],
           thumb: thumb,
           photo: photo,
           label: '人脸 ' + ((bindState.count || 0) + 1),
@@ -1414,7 +1455,7 @@
         if (!frames || frames.length < 4) throw new Error('未采集到有效画面，请确认光线与摄像头');
         var desc = avgDescriptor(frames);
         if (!desc) throw new Error('人脸特征生成失败');
-        return api('login', { descriptor: desc, dKey: deviceKey(), ua: navigator.userAgent });
+        return api('login', { descriptor: desc, descriptors: frames.slice(0, 8), dKey: deviceKey(), ua: navigator.userAgent });
       }).then(function (r) {
         if (r && r.ok) {
           setToken(r.token);
