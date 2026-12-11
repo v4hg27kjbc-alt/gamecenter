@@ -884,18 +884,42 @@
       return sc;
     }
 
-    // 多帧采样：连取多帧，挑「曝光+清晰度+可检出人脸」综合最优的那一帧，并保留多帧特征
+    // 多帧采样：连取多帧，挑「曝光+清晰度+可检出人脸」综合最优的一帧，并按质量取最优若干帧特征
+    // 低质帧（人脸过小/偏暗/过曝/模糊/歪头）由引擎 QGATE 直接丢弃，不会进入模板
     function pickBestFrame(videoEl, tries, gap) {
       return new Promise(function (resolve) {
         var best = null, n = 0, all = [];
         function step() {
           var q = frameQuality(videoEl);
           var d = extractDescriptor(videoEl, true);
-          if (d && all.length < 8) all.push(d);
           var sc = frameScore(q, d);
-          if (d && (!best || sc > best.score)) best = { q: q, desc: d, score: sc, frames: all.slice(0, 8) };
+          if (d) all.push({ d: d, sc: sc });
+          if (d && (!best || sc > best.score)) best = { q: q, desc: d, score: sc };
           n++;
-          if (n >= (tries || 3)) { resolve(best); return; }
+          if (n >= (tries || 3)) {
+            /* 质量降序 + 余弦去重：最多送 6 帧，后端再挑 3 个不同姿态/光照模板 */
+            all.sort(function (a, b) { return b.sc - a.sc; });
+            var E0 = window.GCFaceEngine, picked = [];
+            for (var i = 0; i < all.length && picked.length < 6; i++) {
+              var dup = false;
+              for (var j = 0; j < picked.length; j++) {
+                var c = (E0 && typeof E0.cosine === 'function') ? E0.cosine(picked[j], all[i].d) : -1;
+                if (c >= 0.995) { dup = true; break; }
+              }
+              if (!dup) picked.push(all[i].d);
+            }
+            if (!best && E0) {
+              /* 一帧都没采到：临时放宽引擎质量闸门补采一帧，避免光线偏差导致完全无法注册 */
+              var g = E0.QGATE, prev = g ? g.enabled : null;
+              if (g) g.enabled = false;
+              var q2 = frameQuality(videoEl);
+              var d2 = extractDescriptor(videoEl, true);
+              if (g) g.enabled = prev;
+              if (d2) { resolve({ q: q2, desc: d2, score: frameScore(q2, d2), frames: [d2] }); return; }
+            }
+            resolve(best ? { q: best.q, desc: best.desc, score: best.score, frames: picked } : null);
+            return;
+          }
           setTimeout(step, gap || 140);
         }
         step();
@@ -907,7 +931,7 @@
       picking = true;
       snapBtn.disabled = true;
       bubble.textContent = '正在挑最清晰的一帧…';
-      pickBestFrame(video, 3, 140).then(function (best) {
+      pickBestFrame(video, 5, 130).then(function (best) {
         picking = false;
         if (aborted) { snapBtn.disabled = false; return; }
         finishShot(best ? best.q : null, best ? best.desc : null, best && best.frames ? best.frames : []);
@@ -1439,7 +1463,7 @@
               // 多采几帧求平均，比对更稳（至少 6 帧且满 1.2 秒才结束，最长 6 秒）
               if (el2 >= 6000 || (el2 >= 1200 && frames.length >= 6)) { resolve(frames); return; }
               E.detect(video).then(function (r) {
-                if (r && r.descriptor) frames.push(r.descriptor);
+                if (r && r.descriptor) frames.push(r);
                 bar.style.width = Math.min(92, 25 + (Date.now() - t0) / 22) + '%';
                 if (r) bubble.textContent = '已识别到人脸，正在比对…';
                 else bubble.textContent = '请正视摄像头，保持不动';
@@ -1453,9 +1477,17 @@
         bar.style.width = '100%';
         bubble.textContent = '正在比对…';
         if (!frames || frames.length < 4) throw new Error('未采集到有效画面，请确认光线与摄像头');
-        var desc = avgDescriptor(frames);
+        /* 多帧按质量取最优 6 帧，去掉重复帧，避免同姿态凑数 */
+        var E3 = window.GCFaceEngine;
+        var picked = (E3 && typeof E3.pickTopFrames === 'function') ? E3.pickTopFrames(frames, 6) : frames;
+        var descs = [];
+        for (var fi = 0; fi < picked.length; fi++) {
+          if (picked[fi] && picked[fi].descriptor) descs.push(picked[fi].descriptor);
+        }
+        if (!descs.length) throw new Error('人脸特征生成失败');
+        var desc = avgDescriptor(descs) || descs[0];
         if (!desc) throw new Error('人脸特征生成失败');
-        return api('login', { descriptor: desc, descriptors: frames.slice(0, 8), dKey: deviceKey(), ua: navigator.userAgent });
+        return api('login', { descriptor: desc, descriptors: descs.slice(0, 8), dKey: deviceKey(), ua: navigator.userAgent });
       }).then(function (r) {
         if (r && r.ok) {
           setToken(r.token);

@@ -146,10 +146,19 @@ export function cookieOf(request, name) {
   return '';
 }
 
-/** 签发会话令牌：base64url(payload) + '.' + hmacHex；密钥取 env.ADMIN_TOKEN，未配置返回空串 */
+/** 会话签名密钥：优先 ADMIN_TOKEN，其次 ADMIN_PASSWORD（未配置任一则返回空串，会话不可用） */
+function sessionKey(env) {
+  if (!env) return '';
+  const t = env.ADMIN_TOKEN ? String(env.ADMIN_TOKEN) : '';
+  if (t) return t;
+  const p = env.ADMIN_PASSWORD ? String(env.ADMIN_PASSWORD) : '';
+  return p;
+}
+
+/** 签发会话令牌：base64url(payload) + '.' + hmacHex；密钥取 env.ADMIN_TOKEN，未配置则回落 env.ADMIN_PASSWORD，未配置返回空串 */
 export async function signSession(env, payload) {
   try {
-    const key = (env && env.ADMIN_TOKEN) ? String(env.ADMIN_TOKEN) : '';
+    const key = sessionKey(env);
     if (!key) return '';
     const body = b64urlEncode(JSON.stringify(payload || {}));
     if (!body) return '';
@@ -162,7 +171,7 @@ export async function signSession(env, payload) {
 /** 校验会话：签名常量时间比对 + 过期时间判断；失败一律返回 null */
 export async function verifySession(request, env) {
   try {
-    const key = (env && env.ADMIN_TOKEN) ? String(env.ADMIN_TOKEN) : '';
+    const key = sessionKey(env);
     if (!key) return null;
     const token = cookieOf(request, SESSION_COOKIE);
     if (!token) return null;
@@ -206,11 +215,13 @@ export async function isAdmin(request, env) {
     const payload = await verifySession(request, env);
     if (payload) return true;
   } catch (e) { /* 会话不可用 → 回退令牌方式 */ }
-  const expect = (env && env.ADMIN_TOKEN) ? String(env.ADMIN_TOKEN) : '';
-  if (!expect) return false;
   const token = adminTokenOf(request);
   if (!token) return false;
-  return constTimeEqual(token, expect);
+  const t1 = (env && env.ADMIN_TOKEN) ? String(env.ADMIN_TOKEN) : '';
+  const t2 = (env && env.ADMIN_PASSWORD) ? String(env.ADMIN_PASSWORD) : '';
+  if (t1 && constTimeEqual(token, t1)) return true;
+  if (t2 && constTimeEqual(token, t2)) return true;
+  return false;
 }
 
 /** 是否已配置任一管理密码来源（KV 的 admin:auth / 环境变量 ADMIN_PASSWORD / 令牌 ADMIN_TOKEN） */

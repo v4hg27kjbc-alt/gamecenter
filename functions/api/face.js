@@ -29,6 +29,8 @@
  *   trusted / verifyMethod / verifiedAt / ip / status
  */
 
+import { isAdmin, adminPasswordConfigured } from './_lib/admutils.js';
+
 const KV_NAMES = ['SMS_KV', 'NEWS_KV', 'AI_RATE_KV'];
 const MAX_FACES = 2;              // 每账户最多两张人脸
 /* 匹配阈值（余弦相似度，face-api 128 维真实人脸特征）
@@ -39,11 +41,21 @@ const MAX_FACES = 2;              // 每账户最多两张人脸
  *  - 配合多帧取最优后，同人分数集中在 0.72~0.94，异人集中在 0.05~0.48，
  *    0.70 放行线对异人仍留约 0.22 的安全间隔
  */
+const DESC_SPECS = {
+  /* 128 维：face-api（历史记录，已绑定用户继续可用） */
+  128: { label: 'face-api', threshold: 0.70, strong: 0.86, sane: 0.55, margin: 0.04 },
+  /* 1024 维：Human faceres（新采集）——同人同姿态 0.85+，换光换角度 0.62~0.85，异人 0.05~0.35 */
+  1024: { label: 'human-faceres', threshold: 0.62, strong: 0.82, sane: 0.40, margin: 0.06 }
+};
 const MATCH_THRESHOLD = 0.70;     // 放行线：低于此值判为比对失败
 const MATCH_STRONG = 0.86;        // 强一致线：判定"就是同一张脸"，用于再采集续期
 const MATCH_MIN_SANE = 0.55;      // 低于此值视为明显不是同一人（提示换绑而非重试）
 const MAX_MATCH_FRAMES = 8;       // 单次请求最多使用帧数（多帧取最优）
 const DESCRIPTOR_LEN = 128;
+const DESCRIPTOR_LENS = [128, 1024];
+const MAX_TEMPLATES = 3;                // 每个 faceId 最多保存 3 个不同姿态/光照模板
+const TEMPLATE_ENCODE_PREFIX = 'v2:';   // v2 = float32 原值编码，精度远高于旧 8bit 量化
+const TEMPLATE_DIVERSITY = 0.985;       // 模板间余弦 ≥ 此值视为重复，只保留一张
 const THUMB_MAX_CHARS = 140000;   // 缩略图上限（约 105KB，240px 高质量 JPEG）
 const PHOTO_MAX_CHARS = 460000;   // 人脸照片上限（约 345KB base64，1080px q0.92 足够）
 const FACE_VALID_DAYS = 100;      // 人脸有效期（天）：超期必须重新采集，否则不能登录
@@ -90,12 +102,23 @@ function kvOf(env) {
   return null;
 }
 
+/* CORS：有 Origin 时回显并允许携带凭证（后台会话 Cookie 通道），否则用 * */
+let CORS_ORIGIN = '';
+
 function cors() {
-  return {
-    'Access-Control-Allow-Origin': '*',
+  const h = {
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Account-Token,X-Admin-Token'
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Account-Token,X-Admin-Token',
+    'Access-Control-Max-Age': '86400',
+    'Vary': 'Origin'
   };
+  if (CORS_ORIGIN) {
+    h['Access-Control-Allow-Origin'] = CORS_ORIGIN;
+    h['Access-Control-Allow-Credentials'] = 'true';
+  } else {
+    h['Access-Control-Allow-Origin'] = '*';
+  }
+  return h;
 }
 
 function json(data, status) {
@@ -200,12 +223,18 @@ function maskPhone(p) {
 
 /* ---------------- 特征向量 ---------------- */
 
+/* 特征维度分支：128 维 = face-api，1024 维 = Human faceres */
+function descSpec(len) {
+  return DESC_SPECS[len] || DESC_SPECS[DESCRIPTOR_LEN];
+}
+
 function parseDescriptor(input) {
   if (!Array.isArray(input)) return null;
-  if (input.length !== DESCRIPTOR_LEN) return null;
-  const out = new Float64Array(DESCRIPTOR_LEN);
+  const len = input.length;
+  if (DESCRIPTOR_LENS.indexOf(len) < 0) return null;   // 只接受受支持的维度
+  const out = new Float64Array(len);
   let norm = 0;
-  for (let i = 0; i < DESCRIPTOR_LEN; i++) {
+  for (let i = 0; i < len; i++) {
     const v = Number(input[i]);
     if (!isFinite(v)) return null;
     out[i] = v;
@@ -213,25 +242,42 @@ function parseDescriptor(input) {
   }
   if (norm <= 0) return null;
   const n = Math.sqrt(norm);
-  for (let i = 0; i < DESCRIPTOR_LEN; i++) out[i] = out[i] / n;  // L2 归一化
+  for (let i = 0; i < len; i++) out[i] = out[i] / n;  // L2 归一化
   return out;
 }
 
 function encodeDescriptor(vec) {
-  // 量化到 -1..1 → 0..255，压缩存储
-  const bytes = new Uint8Array(DESCRIPTOR_LEN);
-  for (let i = 0; i < DESCRIPTOR_LEN; i++) {
-    bytes[i] = Math.max(0, Math.min(255, Math.round((vec[i] + 1) * 127.5)));
-  }
-  return b64u(bytes);
+  if (!vec || !vec.length || DESCRIPTOR_LENS.indexOf(vec.length) < 0) return '';
+  // v2 格式：'v2:<维度>:<float32 小端 base64>'
+  const f = new Float32Array(vec.length);
+  for (let i = 0; i < vec.length; i++) f[i] = vec[i];
+  return TEMPLATE_ENCODE_PREFIX + vec.length + ':' + b64u(new Uint8Array(f.buffer));
 }
 
 function decodeDescriptor(b64) {
-  const bytes = b64uDecode(b64);
-  if (bytes.length !== DESCRIPTOR_LEN) return null;
-  const vec = new Float64Array(DESCRIPTOR_LEN);
-  for (let i = 0; i < DESCRIPTOR_LEN; i++) vec[i] = (bytes[i] / 127.5) - 1;
-  return vec;
+  const raw = String(b64 || '');
+  if (!raw) return null;
+  if (raw.indexOf(TEMPLATE_ENCODE_PREFIX) === 0) {
+    const parts = raw.slice(TEMPLATE_ENCODE_PREFIX.length).split(':');
+    const len = Number(parts[0]);
+    if (DESCRIPTOR_LENS.indexOf(len) < 0) return null;
+    const bytes = b64uDecode(parts[1] || '');
+    if (bytes.length !== len * 4) return null;
+    const f = new Float32Array(bytes.buffer, bytes.byteOffset, len);
+    const vec = new Float64Array(len);
+    for (let i = 0; i < len; i++) {
+      const v = Number(f[i]);
+      if (!isFinite(v)) return null;
+      vec[i] = v;
+    }
+    return vec;
+  }
+  // 旧格式：128 维 8bit 量化（历史记录自动兼容，读出后下次写入即升级为 v2）
+  const bytes0 = b64uDecode(raw);
+  if (bytes0.length !== DESCRIPTOR_LEN) return null;
+  const vec0 = new Float64Array(DESCRIPTOR_LEN);
+  for (let i = 0; i < DESCRIPTOR_LEN; i++) vec0[i] = (bytes0[i] / 127.5) - 1;
+  return vec0;
 }
 
 function cosine(a, b) {
@@ -260,29 +306,82 @@ function parseDescriptorList(body) {
 /* 多帧平均模板：抵消单帧噪声，比单帧更接近本人真实特征 */
 function meanDescriptor(frames) {
   if (!frames || !frames.length) return null;
-  const use = frames.slice(0, 4);
-  const out = new Float64Array(DESCRIPTOR_LEN);
+  const len = frames[0].length;
+  const use = frames.filter(f => f && f.length === len).slice(0, 4);
+  if (!use.length) return null;
+  const out = new Float64Array(len);
   let norm = 0;
-  for (const f of use) for (let i = 0; i < DESCRIPTOR_LEN; i++) out[i] += f[i];
-  for (let i = 0; i < DESCRIPTOR_LEN; i++) { out[i] /= use.length; norm += out[i] * out[i]; }
+  for (const f of use) for (let i = 0; i < len; i++) out[i] += f[i];
+  for (let i = 0; i < len; i++) { out[i] /= use.length; norm += out[i] * out[i]; }
   if (norm <= 0) return null;
   const n = Math.sqrt(norm);
-  for (let i = 0; i < DESCRIPTOR_LEN; i++) out[i] /= n;
+  for (let i = 0; i < len; i++) out[i] /= n;
   return out;
 }
 
-/* 同人多候选取最优：人脸主特征 + 历史样本 × 本次多帧，取最高分 */
-function bestScoreAgainstFace(face, frames) {
-  if (!face || !frames || !frames.length) return -1;
-  const vecs = [];
-  const main = decodeDescriptor(face.descriptor);
-  if (main) vecs.push(main);
-  if (Array.isArray(face.samples)) {
-    for (const s of face.samples.slice(0, 4)) {
-      const v = decodeDescriptor(s);
-      if (v) vecs.push(v);
+/* 模板集合：优先新字段 templates（最多 3 张），旧记录回落 descriptor + samples */
+function templatesOf(face) {
+  const out = [];
+  if (!face) return out;
+  if (Array.isArray(face.templates)) {
+    for (const t of face.templates) { const v = decodeDescriptor(t); if (v) out.push(v); }
+  }
+  if (!out.length) {
+    const main = decodeDescriptor(face.descriptor);
+    if (main) out.push(main);
+    if (Array.isArray(face.samples)) {
+      for (const smp of face.samples.slice(0, 4)) { const v = decodeDescriptor(smp); if (v) out.push(v); }
     }
   }
+  return out;
+}
+
+/* 采集多帧 → 最多 3 张"彼此不同"的模板（姿态/光照差异），避免三张几乎一样 */
+function pickTemplates(frames, n) {
+  const want = n || MAX_TEMPLATES;
+  const out = [];
+  if (!frames || !frames.length) return out;
+  const len = frames[0].length;
+  const same = frames.filter(f => f && f.length === len);
+  if (!same.length) return out;
+  const centroid = meanDescriptor(same.slice(0, MAX_MATCH_FRAMES)) || same[0];
+  const sorted = same.slice().sort((a, b) => cosine(b, centroid) - cosine(a, centroid));
+  for (const f of sorted) {
+    if (out.length >= want) break;
+    let dup = false;
+    for (const t of out) { if (cosine(t, f) >= TEMPLATE_DIVERSITY) { dup = true; break; } }
+    if (!dup) out.push(f);
+  }
+  return out;
+}
+
+/* 后台鉴权：统一走 admutils.isAdmin（KV 会话 Cookie + X-Admin-Token 双通道）。
+ * 401 明确区分"服务端未配置任何管理密码"与"凭据无效"，方便后台自诊断。 */
+async function adminGuard(request, env) {
+  let ok = false;
+  try { ok = await isAdmin(request, env); } catch (e) { ok = false; }
+  if (ok) return null;
+  if (!adminPasswordConfigured(env)) {
+    return json({
+      ok: false,
+      error: 'admin_not_configured',
+      adminConfigured: false,
+      hint: '服务端未配置任何管理密码：请在 Cloudflare Pages 项目里设置 ADMIN_PASSWORD 或 ADMIN_TOKEN，或在后台「系统设置」保存管理密码（写入 KV admin:auth）后重试'
+    }, 401);
+  }
+  return json({
+    ok: false,
+    error: 'unauthorized',
+    adminConfigured: true,
+    hint: '管理凭据无效或已过期：请在后台「系统设置 → 主站 API 配置」里核对 ADMIN_TOKEN，或重新登录后台刷新管理会话后重试'
+  }, 401);
+}
+
+/* 同人多候选取最优：全部模板（最多 3 张）× 本次多帧，取最高分 */
+function bestScoreAgainstFace(face, frames) {
+  if (!face || !frames || !frames.length) return -1;
+  const vecs = templatesOf(face);
+  if (!vecs.length) return -1;
   let best = -1;
   for (const f of frames) {
     for (const v of vecs) {
@@ -366,6 +465,7 @@ async function touchAdminIndex(kv, uid, faces) {
 
 export async function onRequest(context) {
   const { request, env } = context;
+  CORS_ORIGIN = request.headers.get('Origin') || '';
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: cors() });
   }
@@ -469,16 +569,18 @@ export async function onRequest(context) {
     const active = rec.faces.filter(f => f.status !== 'deleted');
 
     // 同一张脸再次采集 = 更新并续期（不占用新名额），满足「重新提交 / 100 天续期」
+    const spec0 = descSpec(frames[0].length);      // 本次特征维度对应的阈值
     let renewTarget = null, renewScore = 0;
     for (const f of active) {
-      const v = decodeDescriptor(f.descriptor);
-      if (!v) continue;
-      const s = bestScoreAgainstFace(f, frames);   // 多候选取最优分
-      if (s >= MATCH_STRONG && s > renewScore) { renewScore = s; renewTarget = f; }
+      const s = bestScoreAgainstFace(f, frames);   // 全部模板取最优分
+      if (s >= spec0.strong && s > renewScore) { renewScore = s; renewTarget = f; }
     }
     const now = nowIso();
     if (renewTarget) {
+      const renewTemplates = pickTemplates(frames, MAX_TEMPLATES);
       renewTarget.descriptor = encodeDescriptor(template);
+      renewTarget.templates = renewTemplates.map(encodeDescriptor);
+      renewTarget.templatesMeta = renewTemplates.map((v) => ({ dim: v.length, at: now }));
       renewTarget.samples = frames.slice(0, 4).map(encodeDescriptor);
       renewTarget.label = String(body.label || renewTarget.label || '人脸').slice(0, 24);
       if (photo) {
@@ -523,12 +625,15 @@ export async function onRequest(context) {
       if (raw && raw.username) username = raw.username;
     } catch (e) {}
 
+    const newTemplates = pickTemplates(frames, MAX_TEMPLATES);
     const face = {
       faceId: randId('F'),
       uid: payload.u,
       username: username,
       label: String(body.label || ('人脸 ' + (active.length + 1))).slice(0, 24),
       descriptor: encodeDescriptor(template),          // 多帧平均模板（匹配主特征）
+      templates: newTemplates.map(encodeDescriptor),     // 最多 3 个不同姿态/光照模板
+      templatesMeta: newTemplates.map((v) => ({ dim: v.length, at: nowIso() })),
       samples: frames.slice(0, 4).map(encodeDescriptor), // 多帧样本：匹配时逐帧取最优
       thumb: thumb || photo,                          // 后台管理预览用（小图）
       photo: photo,                                   // 人脸照片（大图，仅后台可查）
@@ -641,20 +746,39 @@ export async function onRequest(context) {
     const faces = rec.faces.filter(f => f.status === 'active');
     if (!faces.length) return bad('no_face', '该账户尚未绑定人脸，请先在「我的」中绑定');
 
-    let best = -1, bestFace = null;
+    const spec = descSpec(frames[0].length);       // 阈值按特征维度分支
+    let best = -1, second = -1, bestFace = null;
     for (const f of faces) {
       const s = bestScoreAgainstFace(f, frames);
-      if (s > best) { best = s; bestFace = f; }
+      if (s > best) { second = best; best = s; bestFace = f; }
+      else if (s > second) { second = s; }
     }
 
-    if (best < MATCH_THRESHOLD) {
+    if (best < spec.threshold) {
       return json({
         ok: false,
         error: 'face_mismatch',
-        hint: best >= MATCH_MIN_SANE
+        hint: best >= spec.sane
           ? '人脸比对未通过，请正对镜头重试；如果刚升级过人脸识别，请用手机号验证码登录后在「我的」中重新绑定一次'
           : '没有比对上已绑定的人脸，请用手机号验证码登录后重新绑定',
         score: Number(best.toFixed(4)),
+        threshold: spec.threshold,
+        dim: frames[0].length,
+        engine: spec.label,
+        logout: true
+      }, 401);
+    }
+
+    /* 差距判定：多张人脸都"像"时，领先不足 margin 视为不可靠，宁拒不放 */
+    if (faces.length >= 2 && second >= 0 && (best - second) < spec.margin) {
+      return json({
+        ok: false,
+        error: 'face_ambiguous',
+        hint: '多张已绑定人脸相似度过于接近，无法可靠确认身份，请调整光线角度后重试，或改用手机号验证码登录',
+        score: Number(best.toFixed(4)),
+        second: Number(second.toFixed(4)),
+        margin: spec.margin,
+        dim: frames[0].length,
         logout: true
       }, 401);
     }
@@ -769,9 +893,8 @@ export async function onRequest(context) {
 
   /* ---- 后台管理：查看人脸照片（大图，需管理令牌） ---- */
   if (action === 'admin-face-photo') {
-    const tk = (request.headers.get('X-Admin-Token') || body.adminToken || '').trim();
-    const exp = (env && env.ADMIN_TOKEN) || '';
-    if (!exp || tk !== exp) return bad('unauthorized', '无后台访问权限', 401);
+    const guardFail = await adminGuard(request, env);
+    if (guardFail) return guardFail;
     const uid = String(body.uid || url.searchParams.get('uid') || '').trim();
     const faceId = String(body.faceId || url.searchParams.get('faceId') || '').trim();
     if (!uid || !faceId) return bad('bad_param', '缺少 uid 或 faceId');
@@ -787,9 +910,8 @@ export async function onRequest(context) {
 
   /* ---- 后台管理：人脸处置（强制重提 / 解除强制 / 删除 / 续期） ---- */
   if (action === 'admin-face-ctl') {
-    const tk = (request.headers.get('X-Admin-Token') || body.adminToken || '').trim();
-    const exp = (env && env.ADMIN_TOKEN) || '';
-    if (!exp || tk !== exp) return bad('unauthorized', '无后台访问权限', 401);
+    const guardFail = await adminGuard(request, env);
+    if (guardFail) return guardFail;
     const uid = String(body.uid || '').trim();
     const faceId = String(body.faceId || '').trim();
     const op = String(body.op || '').trim();
@@ -819,9 +941,8 @@ export async function onRequest(context) {
 
   /* ---- 后台管理：人脸 + 设备清单（预留，需管理令牌） ---- */
   if (action === 'admin-list') {
-    const adminToken = (request.headers.get('X-Admin-Token') || body.adminToken || '').trim();
-    const expect = (env && env.ADMIN_TOKEN) || '';
-    if (!expect || adminToken !== expect) return bad('unauthorized', '无后台访问权限', 401);
+    const guardFail = await adminGuard(request, env);
+    if (guardFail) return guardFail;
 
     const users = [];
     const idx = (await kv.get(ADMIN_LIST_KEY, 'json')) || { users: [] };

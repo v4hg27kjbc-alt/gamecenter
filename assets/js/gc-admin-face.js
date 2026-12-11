@@ -199,10 +199,7 @@
 
   function load(silent) {
     if (state.loading) return;
-    if (!C.hasToken()) {
-      setStatus('未配置管理员令牌：请到「系统设置 → 主站 API 配置」填写 ADMIN_TOKEN，再刷新本页。', true);
-      return;
-    }
+    /* 不再硬性要求管理员令牌：已用后台账号登录时走会话 Cookie 通道，token 仅作兼容 */
     state.loading = true;
     if (!silent) setStatus('加载中…');
     var btn = $('faceRefreshBtn');
@@ -218,8 +215,15 @@
       setStatus('已加载 ' + s.users + ' 位用户 / ' + s.faces + ' 张人脸' +
         (state.updatedAt ? ' · 数据更新于 ' + C.fmtTime(state.updatedAt) : ''), false);
     }).catch(function (err) {
-      setStatus('加载失败：' + (err && err.message ? err.message : '未知错误'), true);
-      C.toast('人脸列表加载失败：' + (err && err.message ? err.message : '未知错误'), 'err');
+      var code = (err && err.code) || '';
+      var msg = err && err.message ? err.message : '未知错误';
+      if (code === 'admin_not_configured') {
+        msg = '主站未配置任何管理密码：请在 Cloudflare 环境变量中设置 ADMIN_PASSWORD（并在 KV 中初始化后台账号），或至少设置 ADMIN_TOKEN，再刷新本页。';
+      } else if (code === 'unauthorized') {
+        msg = msg + ' 可到「系统设置 → 主站 API 配置」补填 ADMIN_TOKEN，或先退出后重新登录后台建立会话。';
+      }
+      setStatus('加载失败：' + msg, true);
+      C.toast('人脸列表加载失败：' + msg, 'err');
     }).then(function () {
       state.loading = false;
       if (btn) btn.disabled = false;

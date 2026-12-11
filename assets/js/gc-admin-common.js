@@ -61,7 +61,7 @@
     var init = {
       method: opts.method || 'GET',
       headers: headers,
-      credentials: 'omit',
+      credentials: 'include',        // 需携带后台会话 Cookie（KV 会话登录模式）
       cache: 'no-store'
     };
     if (opts.body) init.body = JSON.stringify(opts.body);
@@ -72,8 +72,11 @@
         var data = null;
         try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = null; }
         if (!res.ok) {
-          var err = new Error(errText(data, res.status));
+          var msg = errText(data, res.status);
+          if (data && data.hint) msg = msg + '（' + data.hint + '）';
+          var err = new Error(msg);
           err.status = res.status;
+          err.code = (data && data.error) || '';
           throw err;
         }
         if (data === null) {
