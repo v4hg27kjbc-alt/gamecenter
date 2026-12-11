@@ -12,7 +12,7 @@
   /* 每个功能面板内部改为自适应网格 */
   .content > .page:not(.hidden) {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
     gap: 16px;
     align-items: start;
   }
@@ -73,7 +73,7 @@
 @media (min-width: 1560px) {
   .content { max-width: 1720px; }
   .content > .page:not(.hidden) {
-    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
   }
 }
 
@@ -86,3 +86,80 @@
 
 /* 后台分区标题在各布局下均不受影响 */
 .content > .page > .adm-sec-title { margin-top: 0; }
+
+/* ============================================================
+   宽屏工具栏：按钮单行横排，避免逐行向下垂落
+   仅布局样式，不改动任何功能与 DOM 结构
+   ============================================================ */
+@media (min-width: 1200px) {
+  /* 工具条本身不换行，横向空间不足时整条横向滚动 */
+  .content .toolbar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 2px;
+    scrollbar-width: thin;
+  }
+
+  .content .toolbar::-webkit-scrollbar { height: 6px; }
+  .content .toolbar::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.35);
+    border-radius: 3px;
+  }
+
+  /* 标题 + 说明文字所在区块允许压缩，内部文字自行换行，不与按钮抢行 */
+  .content .toolbar > div:first-child,
+  .content .toolbar > .toolbar-title { flex: 0 1 auto; min-width: 0; }
+
+  /* 说明性文字作为独立块参与横排，不撑开换行 */
+  .content .toolbar > .settings-note,
+  .content .toolbar > .sub-note { flex: 0 1 auto; min-width: 0; }
+
+  /* 按钮组 / 筛选胶囊组：内部同样单行排列 */
+  .content .toolbar .toolbar-right,
+  .content .toolbar .settings-row,
+  .content .toolbar .chips {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .content .toolbar .chips {
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: thin;
+  }
+
+  /* 按钮与筛选胶囊：按内容自适应，不拉伸、不占满整行 */
+  .content .toolbar > .btn,
+  .content .toolbar .btn,
+  .content .toolbar .chip,
+  .content .toolbar button,
+  .content .toolbar select {
+    flex: 0 0 auto;
+    width: auto;
+    max-width: none;
+    min-height: 32px;
+    white-space: nowrap;
+  }
+
+  .content .toolbar > .btn,
+  .content .toolbar .btn,
+  .content .toolbar .chip { display: inline-flex; align-items: center; }
+
+  /* 搜索框可伸缩，但保留最小可用宽度，避免被压成一条线 */
+  .content .toolbar .input,
+  .content .toolbar input[type="text"],
+  .content .toolbar input[type="search"] {
+    flex: 1 1 180px;
+    min-width: 140px;
+    width: auto;
+  }
+}
