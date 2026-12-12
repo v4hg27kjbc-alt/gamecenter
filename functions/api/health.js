@@ -34,6 +34,7 @@ import {
 import { queueSnapshot } from './_lib/queue.js';
 import { storageMode } from './_lib/logging.js';
 import { tokenSecretInfo } from './_lib/auth.js';
+import { configCheck } from './_lib/configcheck.js';
 import { aircraftBriefs } from './_lib/rag.js';
 import { listTerms } from './_lib/glossary.js';
 import { PREWARM_META } from './_lib/data/prewarm-questions.js';
@@ -138,12 +139,17 @@ export async function onRequestGet(context) {
     storage: storageMode(env)
   };
 
+  /* ---------- 配置自检（新增 Pages 项目未配绑定/变量时的一站式诊断） ---------- */
+  var configReport = configCheck(env);
+
   var data = {
-    status: kimiKeySource !== 'none' ? 'ready' : 'degraded',
+    status: (kimiKeySource !== 'none' && configReport.ok) ? 'ready' : 'degraded',
     version: env.AI_API_VERSION || '1.0',
     time: new Date().toISOString(),
     region: (context.request.cf && context.request.cf.colo) || '',
     selfCheck: selfCheck,
+    config: configReport,
+    configMissing: configReport.missing.map(function (m) { return m.code; }),
     tiers: tiers,
     tiersByProvider: tiersByProvider,
     models: modelCatalog(),
@@ -159,7 +165,7 @@ export async function onRequestGet(context) {
       prewarmVersion: PREWARM_META.version,
       units: '2026-09-26'
     },
-    hint: buildHint(providerChecks, kimiKeySource)
+    hint: (configReport.missing.length ? ('【配置缺失】' + configReport.hint + ' ') : '') + buildHint(providerChecks, kimiKeySource)
   };
 
   return ok(data, baseHeaders(context));

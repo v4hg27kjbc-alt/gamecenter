@@ -15,6 +15,8 @@ const CORS = {
   'Access-Control-Allow-Headers': 'Content-Type,X-Visitor-Id,X-Admin-Token'
 };
 
+import { bindingHint } from './_lib/configcheck.js';
+
 const LAST_KEY = 'model:health:last';
 const LOG_KEY = 'model:health:log';
 const MAX_LOG = 60;
@@ -22,6 +24,30 @@ const PUSH_GAP_MS = 6 * 3600 * 1000;
 
 const DEFAULT_AVAILABLE = ['kimi-k2.6'];
 const DEFAULT_UNAVAILABLE = ['kimi-k3', 'kimi-k3.1-pro'];
+
+/**
+ * 依据真实环境变量判断两家上游是否配了密钥。
+ * 以前这里把「仅 kimi-k2.6 可用」写死，配置变了也不更新，容易误导；
+ * 现在一律按现状推导，并把缺失的变量名明确写出来。
+ */
+function keyState(env) {
+  const e = env || {};
+  const set = (list) => list.some((k) => String(e[k] || '').trim() !== '');
+  const kimi = set(['MOONSHOT_API_KEY', 'KIMI_API_KEY', 'AI_UPSTREAM_KEY']);
+  const zhipu = set(['ZHIPU_API_KEY', 'ZHIPU_BIGMODEL_API_KEY', 'GLM_API_KEY']);
+  return { kimi: kimi, zhipu: zhipu };
+}
+
+function liveNotice(env) {
+  const st = keyState(env);
+  if (!st.kimi && !st.zhipu) {
+    return '未检测到任何 AI 上游密钥：请在 Pages 项目 Settings → Environment variables 配置 '
+      + 'MOONSHOT_API_KEY（或 KIMI_API_KEY / AI_UPSTREAM_KEY）与/或 ZHIPU_API_KEY 后重新部署，AI 能力才会生效。';
+  }
+  if (!st.zhipu) return '当前仅 Kimi 上游已配置（MOONSHOT_API_KEY），智谱 ZHIPU_API_KEY 未配置，相关模型暂不可用。';
+  if (!st.kimi) return '当前仅智谱上游已配置（ZHIPU_API_KEY），Kimi MOONSHOT_API_KEY 未配置，相关模型暂不可用。';
+  return 'Kimi 与智谱两家上游密钥均已配置，模型按档位自动路由。';
+}
 
 function json(data, status) {
   return new Response(JSON.stringify(data), {
@@ -65,7 +91,16 @@ export async function onRequestOptions() {
 export async function onRequestGet(context) {
   const { env } = context;
   const kv = kvOf(env);
-  if (!kv) return json({ ok: false, code: 'kv_missing', message: '存储未配置' }, 500);
+  if (!kv) {
+    return json({
+      ok: false,
+      code: 'kv_missing',
+      error: 'not_configured',
+      message: '模型可用性记录未配置：需要 KV 绑定 SMS_KV 或 NEWS_KV',
+      hint: bindingHint(env, 'NEWS_KV'),
+      notice: liveNotice(env)
+    }, 200);
+  }
   const last = await readJson(kv, LAST_KEY, null);
   const logs = await readJson(kv, LOG_KEY, []);
   return json({
@@ -73,10 +108,11 @@ export async function onRequestGet(context) {
     last: last,
     logs: Array.isArray(logs) ? logs.slice(0, 20) : [],
     atText: last ? beijingTime(last.at) : '',
-    notice: last
-      ? ('当前仅 ' + (last.available || DEFAULT_AVAILABLE).join(' / ') + ' 可用，'
-        + (last.unavailable || DEFAULT_UNAVAILABLE).join(' / ') + ' 暂不可用')
-      : '当前仅 kimi-k2.6 可用，其余模型暂不可用',
+    notice: liveNotice(env),
+    lastReported: last
+      ? ('上次上报可用：' + (last.available || DEFAULT_AVAILABLE).join(' / ')
+        + '；上报不可用：' + (last.unavailable || DEFAULT_UNAVAILABLE).join(' / '))
+      : '',
     staleLimitMs: PUSH_GAP_MS
   });
 }
@@ -84,7 +120,16 @@ export async function onRequestGet(context) {
 export async function onRequestPost(context) {
   const { request, env } = context;
   const kv = kvOf(env);
-  if (!kv) return json({ ok: false, code: 'kv_missing', message: '存储未配置' }, 500);
+  if (!kv) {
+    return json({
+      ok: false,
+      code: 'kv_missing',
+      error: 'not_configured',
+      message: '模型可用性记录未配置：需要 KV 绑定 SMS_KV 或 NEWS_KV',
+      hint: bindingHint(env, 'NEWS_KV'),
+      notice: liveNotice(env)
+    }, 200);
+  }
 
   let body = {};
   try { body = await request.json(); } catch (e) { body = {}; }

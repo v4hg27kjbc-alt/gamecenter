@@ -98,6 +98,17 @@ export function ok(data, headers) {
 }
 
 export function fail(code, message, status, headers, extra) {
+  /* 统一兜底：凡是「未配置」类失败，一定带上「缺哪个绑定 / 哪个变量」的提示，
+   * 避免新项目没配 KV / 密钥时前台只看到「读取失败」，无法定位。 */
+  var merged = Object.assign({}, extra || {});
+  var isConfigIssue = code === ERR.NOT_CONFIGURED
+    || /not_configured|kv_missing|kv_unavailable|binding_missing/i.test(String(code || ''));
+  if (isConfigIssue && !merged.hint) {
+    merged.hint = '缺少必要的绑定或环境变量：请到 Cloudflare Pages 项目 Settings → Functions → KV namespace bindings 绑定 NEWS_KV / AI_RATE_KV / AI_CACHE_KV，'
+      + '并在 Settings → Environment variables 配置 ADMIN_PASSWORD 或 ADMIN_TOKEN、以及 AI 上游 MOONSHOT_API_KEY / ZHIPU_API_KEY。'
+      + '可访问 /api/config-check 查看逐项缺失清单。';
+  }
+  if (isConfigIssue && !merged.configCheckUrl) merged.configCheckUrl = '/api/config-check';
   return jsonResponse(
     Object.assign(
       {
@@ -105,7 +116,7 @@ export function fail(code, message, status, headers, extra) {
         error: code,
         message: message || ERR_TEXT[code] || '请求处理失败'
       },
-      extra || {}
+      merged
     ),
     status || 400,
     headers

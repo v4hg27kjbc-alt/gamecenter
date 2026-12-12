@@ -21,7 +21,7 @@
  * 非降级（应如实回传错误）：上游 4xx（参数 / 权限问题）→ 502 upstream_error。
  */
 
-export const DEGRADE_KINDS = ['unavailable', 'maintenance', 'ratelimited', 'notconfigured', 'circuit', 'busy', 'quota'];
+export const DEGRADE_KINDS = ['unavailable', 'maintenance', 'ratelimited', 'notconfigured', 'circuit', 'busy', 'quota', 'timeout'];
 
 const FALLBACK_TEXTS = {
   unavailable: [
@@ -37,6 +37,10 @@ const FALLBACK_TEXTS = {
   ],
   notconfigured: [
     '（AI 服务未就绪）服务端尚未完成模型配置，请联系站点管理员。'
+  ],
+  timeout: [
+    '（AI 响应超时）本次问题较复杂或后台模型响应过慢，已中止等待。可稍后重试，或把问题拆成更短的一段再问。机型资料浏览不受影响。',
+    '（AI 等待超时）模型未在规定时间内返回结果，请重试一次；若持续超时，可缩短问题或换用更轻量的模式。'
   ],
   circuit: [
     '（AI 服务已暂时熔断）上游模型连续异常，已自动暂停 AI 调用以保护服务，请稍后重试。'

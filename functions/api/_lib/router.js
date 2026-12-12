@@ -341,16 +341,22 @@ export function resolveTier(body, env) {
   }
 
   var explicitModel = typeof b.model === 'string' ? b.model.trim() : '';
+  /* 显式模型不在白名单时不再硬报 400 让整站 AI 不可用：
+   * 记录 requestedModel / modelFallback=true，随后走自动分档路由，由服务端挑可用模型。
+   * 前端若传了过期或拼错的模型名，仍能正常对话，只会在响应头看到回退说明。 */
+  var requestedModel = explicitModel;
+  var modelFallback = false;
   if (explicitModel) {
     if (modelAllowlist(env).indexOf(explicitModel) < 0) {
-      var cfgLight1 = tierConfig(env, 'light', provider);
-      return { tier: 'light', provider: provider, reason: ERR.MODEL_NOT_ALLOWED, model: explicitModel, resolvedBy: 'explicit:model', invalid: true, config: cfgLight1 };
+      modelFallback = true;
+      explicitModel = '';
+    } else {
+      // 模型自带上游归属：显式模型优先决定 provider，避免 provider / model 错配
+      var modelProvider = providerOrDefault(modelCaps(explicitModel).provider || provider);
+      var mappedTier = modelToTier(env, explicitModel);
+      var cfgByModel = tierConfig(env, mappedTier, modelProvider);
+      return { tier: mappedTier, provider: modelProvider, reason: 'explicit:model', model: explicitModel, resolvedBy: 'explicit:model', config: cfgByModel };
     }
-    // 模型自带上游归属：显式模型优先决定 provider，避免 provider / model 错配
-    var modelProvider = providerOrDefault(modelCaps(explicitModel).provider || provider);
-    var mappedTier = modelToTier(env, explicitModel);
-    var cfgByModel = tierConfig(env, mappedTier, modelProvider);
-    return { tier: mappedTier, provider: modelProvider, reason: 'explicit:model', model: explicitModel, resolvedBy: 'explicit:model', config: cfgByModel };
   }
 
   var messages = Array.isArray(b.messages) ? b.messages : [];
@@ -358,7 +364,7 @@ export function resolveTier(body, env) {
   // 代码类任务优先走代码档（kimi-k2.7-code 系列 / glm-4.6）
   if (String(b.feature || '') === 'code' || b.code === true) {
     var cfgCode = tierConfig(env, 'code', provider);
-    return { tier: 'code', provider: provider, reason: 'auto:code', model: cfgCode.model, resolvedBy: 'auto', config: cfgCode };
+    return { tier: 'code', provider: provider, reason: modelFallback ? 'auto:model_fallback' : 'auto:code', model: cfgCode.model, resolvedBy: 'auto', config: cfgCode, requestedModel: requestedModel, modelFallback: modelFallback };
   }
 
   if (messagesHaveImage(messages) || String(b.feature || '') === 'photo') {
@@ -370,7 +376,7 @@ export function resolveTier(body, env) {
   var auto = scoreComplexity(text, b);
   var tier = auto.complex ? 'flagship' : 'light';
   var cfg = tierConfig(env, tier, provider);
-  return { tier: tier, provider: provider, reason: auto.reason, model: cfg.model, resolvedBy: 'auto', config: cfg, score: auto.score };
+  return { tier: tier, provider: provider, reason: modelFallback ? 'auto:model_fallback' : auto.reason, model: cfg.model, resolvedBy: modelFallback ? 'auto:model_fallback' : 'auto', config: cfg, score: auto.score, requestedModel: requestedModel, modelFallback: modelFallback };
 }
 
 /**

@@ -19,16 +19,16 @@ html[data-gc-scheme="dark"] {
   --gc-page-bg: #0a1220;
   --gc-page-bg-grad: linear-gradient(160deg, #0a1220 0%, #0e1a2e 35%, #162840 65%, #0c1628 100%);
   --gc-surface: rgba(255, 255, 255, 0.07);
-  --gc-surface-solid: #0e1a2e;
-  --gc-surface-2: rgba(255, 255, 255, 0.04);
-  --gc-surface-3: rgba(255, 255, 255, 0.11);
-  --gc-border: rgba(255, 255, 255, 0.13);
-  --gc-border-2: rgba(255, 255, 255, 0.22);
-  --gc-divider: rgba(255, 255, 255, 0.10);
-  --gc-text: #e0e0e0;
-  --gc-text-strong: #f2f4f7;
-  --gc-text-dim: #9aa4b2;
-  --gc-text-faint: #6b7686;
+  --gc-surface-solid: #131f30;
+  --gc-surface-2: rgba(255, 255, 255, 0.06);
+  --gc-surface-3: rgba(255, 255, 255, 0.13);
+  --gc-border: rgba(255, 255, 255, 0.20);
+  --gc-border-2: rgba(255, 255, 255, 0.34);
+  --gc-divider: rgba(255, 255, 255, 0.14);
+  --gc-text: #e8eef6;
+  --gc-text-strong: #f6f9fc;
+  --gc-text-dim: #b3c0d1;
+  --gc-text-faint: #98a6b8;
   --gc-accent: #4fc3f7;
   --gc-accent-2: #764ba2;
   --gc-accent-soft: rgba(79, 195, 247, 0.12);
@@ -56,20 +56,21 @@ html[data-gc-scheme="dark"] {
 html[data-gc-scheme="light"] {
   color-scheme: light;
 
-  --gc-page-bg: #f6f8fc;
-  --gc-page-bg-grad: linear-gradient(160deg, #f5f5f7 0%, #ffffff 35%, #f0f0f2 65%, #f5f5f7 100%);
+  /* 亮色基线：底色不再是近白，卡片白才有层次；边框加深保证轮廓可见 */
+  --gc-page-bg: #e9eef6;
+  --gc-page-bg-grad: linear-gradient(160deg, #e6ecf5 0%, #f4f7fb 38%, #e7edf6 72%, #eef2f8 100%);
   --gc-surface: #ffffff;
   --gc-surface-solid: #ffffff;
-  --gc-surface-2: #f8fafc;
-  --gc-surface-3: #f1f5f9;
-  --gc-border: #e5eaf3;
-  --gc-border-2: #d7dfec;
-  --gc-divider: #e8edf6;
-  --gc-text: #334155;
+  --gc-surface-2: #f4f7fb;
+  --gc-surface-3: #e8eef7;
+  --gc-border: #c5d2e2;
+  --gc-border-2: #889cb4;
+  --gc-divider: #d3dde9;
+  --gc-text: #1f2a37;
   --gc-text-strong: #0f172a;
-  --gc-text-dim: #64748b;
-  --gc-text-faint: #94a3b8;
-  --gc-accent: #4f46e5;
+  --gc-text-dim: #4a5a6e;
+  --gc-text-faint: #5e6f81;
+  --gc-accent: #3f3fbf;
   --gc-accent-2: #764ba2;
   --gc-accent-soft: rgba(102, 126, 234, 0.14);
   --gc-accent-line: rgba(102, 126, 234, 0.34);
@@ -88,8 +89,9 @@ html[data-gc-scheme="light"] {
   --gc-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
   --gc-shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.10);
   --gc-glass-blur: 14px;
-  --gc-input-bg: #ffffff;
+  --gc-input-bg: #f7f9fc;
   --gc-input-bg-focus: #ffffff;
+  --gc-input-ring: rgba(63, 63, 191, 0.35);
   --gc-overlay: rgba(15, 23, 42, 0.42);
 }
 
@@ -210,4 +212,68 @@ html.gc-scheme-anim * {
 @media (prefers-reduced-motion: reduce) {
   html.gc-scheme-anim,
   html.gc-scheme-anim * { transition: none !important; }
+}
+
+/* ---------- L4：可读性基线（2026-12 主题可读性整改） ----------
+   对比度按 WCAG 2.1 计算，正文目标 ≥ 4.5:1，辅助文字 ≥ 3:1：
+
+   亮色（卡片 #ffffff 上）：
+     正文  --gc-text       #1f2a37  → 14.5:1
+     强调  --gc-text-strong#0f172a  → 17.8:1
+     辅助  --gc-text-dim   #4a5a6e  →  7.1:1
+     次要  --gc-text-faint #5e6f81  →  5.2:1
+     主色  --gc-accent     #3f3fbf  →  7.9:1
+     边框  --gc-border     #c5d2e2  → 与白卡 1.53:1（仅作分隔线，轻量）
+     轮廓  --gc-border-2   #889cb4  → 与白卡 2.81:1 / 与页面底(#e9eef6) 2.42:1（卡片、按钮、输入框轮廓）
+   深色（卡片 #131f30 上）：
+     正文  --gc-text       #e8eef6  → 14.2:1
+     辅助  --gc-text-dim   #b3c0d1  →  9.0:1
+     次要  --gc-text-faint #98a6b8  →  6.7:1
+     边框  --gc-border     rgba(255,255,255,.20) → 与卡片约 1.9:1（可见轮廓）
+   规则：禁止白底再叠纯白块；任何卡片/按钮/输入框必须有 1px 可见边框或等值阴影。
+   -------------------------------------------------------------------- */
+
+html[data-gc-scheme] .gc-unified-surface,
+html[data-gc-scheme] .dialog,
+html[data-gc-scheme] .modal,
+html[data-gc-scheme] .gc-modal,
+html[data-gc-scheme] .gc-drawer,
+html[data-gc-scheme] .drawer,
+html[data-gc-scheme] .card,
+html[data-gc-scheme] .panel {
+  border-color: var(--gc-border-2);
+}
+
+/* 只补 1px 可见轮廓，不改写既有配色（否则主色 / 渐变按钮会被压成灰色）。
+   全局 box-sizing:border-box，加边框不改变元素尺寸。 */
+html[data-gc-scheme] button,
+html[data-gc-scheme] .btn,
+html[data-gc-scheme] a.gc-btn,
+html[data-gc-scheme] input[type="button"],
+html[data-gc-scheme] input[type="submit"] {
+  border: 1px solid var(--gc-border-2);
+}
+
+/* 文字链样式的按钮保持无边框，避免出现多余方框 */
+html[data-gc-scheme] .btn-link,
+html[data-gc-scheme] .link-btn,
+html[data-gc-scheme] .gc-plain {
+  border: 0;
+}
+
+html[data-gc-scheme] :focus-visible,
+html[data-gc-scheme] button:focus-visible,
+html[data-gc-scheme] a:focus-visible,
+html[data-gc-scheme] input:focus-visible,
+html[data-gc-scheme] textarea:focus-visible,
+html[data-gc-scheme] select:focus-visible {
+  outline: 2px solid var(--gc-accent);
+  outline-offset: 2px;
+}
+
+/* 纯白卡片在近白底上要能看出边界：统一补一层极轻投影 */
+html[data-gc-scheme] .gc-unified-surface,
+html[data-gc-scheme] .gcv-conv,
+html[data-gc-scheme] .gcv-msg .bd {
+  box-shadow: var(--gc-shadow);
 }

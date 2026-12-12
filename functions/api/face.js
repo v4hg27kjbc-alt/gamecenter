@@ -355,6 +355,28 @@ function pickTemplates(frames, n) {
   return out;
 }
 
+/* 模板合并：新采集模板优先，历史模板同维度且不重复时保留，最多 MAX_TEMPLATES 个。
+ * 引擎换代导致维度不一致的历史模板不参与合并（避免跨维度误比较）。 */
+function mergeTemplates(oldVecs, newVecs, n) {
+  const want = n || MAX_TEMPLATES;
+  const pool = [];
+  const push = (v) => {
+    if (!v || !v.length) return;
+    for (const t of pool) {
+      if (t.length === v.length && cosine(t, v) >= TEMPLATE_DIVERSITY) return;
+    }
+    pool.push(v);
+  };
+  const list = Array.isArray(newVecs) ? newVecs : [];
+  for (const v of list) push(v);
+  const dimNew = list.length && list[0] ? list[0].length : 0;
+  for (const v of (Array.isArray(oldVecs) ? oldVecs : [])) {
+    if (dimNew && v && v.length !== dimNew) continue;
+    push(v);
+  }
+  return pool.slice(0, want);
+}
+
 /* 后台鉴权：统一走 admutils.isAdmin（KV 会话 Cookie + X-Admin-Token 双通道）。
  * 401 明确区分"服务端未配置任何管理密码"与"凭据无效"，方便后台自诊断。 */
 async function adminGuard(request, env) {
@@ -577,7 +599,9 @@ export async function onRequest(context) {
     }
     const now = nowIso();
     if (renewTarget) {
-      const renewTemplates = pickTemplates(frames, MAX_TEMPLATES);
+      const newTpl = pickTemplates(frames, MAX_TEMPLATES);
+      /* 合并历史模板：同用户最多 3 个、同维度去重，避免再次采集把旧模板全部冲掉 */
+      const renewTemplates = mergeTemplates(templatesOf(renewTarget), newTpl, MAX_TEMPLATES);
       renewTarget.descriptor = encodeDescriptor(template);
       renewTarget.templates = renewTemplates.map(encodeDescriptor);
       renewTarget.templatesMeta = renewTemplates.map((v) => ({ dim: v.length, at: now }));
@@ -610,7 +634,9 @@ export async function onRequest(context) {
           daysLeft: aging0.daysLeft
         },
         count: active.length,
-        max: MAX_FACES
+        max: MAX_FACES,
+        templates: renewTemplates.length,
+        templateDim: renewTemplates.length ? renewTemplates[0].length : 0
       });
     }
 
@@ -626,6 +652,7 @@ export async function onRequest(context) {
     } catch (e) {}
 
     const newTemplates = pickTemplates(frames, MAX_TEMPLATES);
+    if (!newTemplates.length) return bad('bad_descriptor', '人脸特征采集失败，请重新采集');
     const face = {
       faceId: randId('F'),
       uid: payload.u,
@@ -665,7 +692,9 @@ export async function onRequest(context) {
         photoAt: face.photoAt, expireAt: face.expireAt, daysLeft: FACE_VALID_DAYS
       },
       count: active.length + 1,
-      max: MAX_FACES
+      max: MAX_FACES,
+      templates: newTemplates.length,
+      templateDim: newTemplates[0].length
     });
   }
 

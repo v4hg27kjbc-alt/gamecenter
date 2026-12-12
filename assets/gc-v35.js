@@ -78,7 +78,7 @@
     + '.gcv-ad-btn.sec:hover{background:#e9f1fb}'
     + '.gcv-ad-x{position:absolute;right:12px;top:12px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:16px;line-height:1;cursor:pointer;z-index:2}'
     + '.gcv-ad-x:hover{background:rgba(255,255,255,.3)}'
-    + '.gcv-ad-foot{padding:0 22px 16px;font-size:11.5px;color:#9aa8bb;text-align:center}';
+    + '.gcv-ad-foot{padding:0 22px 16px;font-size:11.5px;color:var(--gc-text-dim,#4d5d70);text-align:center}';
 
   function styleOnce(id, css) {
     if (document.getElementById(id)) return;
@@ -163,20 +163,20 @@
     + '.gcv-dock.on{transform:none}'
     + '.gcv-dock-mask{position:fixed;inset:0;background:rgba(10,20,36,.38);backdrop-filter:blur(2px);z-index:2147483490;opacity:0;pointer-events:none;transition:opacity .28s}'
     + '.gcv-dock-mask.on{opacity:1;pointer-events:auto}'
-    + '.gcv-dock-head{display:flex;align-items:center;gap:10px;padding:15px 16px;border-bottom:1px solid #e9eef7;background:#fff}'
+    + '.gcv-dock-head{display:flex;align-items:center;gap:10px;padding:15px 16px;border-bottom:1px solid var(--gc-border,#c9d5e4);background:var(--gc-surface-solid,#fff);color:var(--gc-text,#23303f)}'
     + '.gcv-dock-head b{font-size:14.5px;color:#12243a}'
-    + '.gcv-dock-head .cnt{font-size:11.5px;color:#7d8ca0;background:#f1f5fb;border-radius:999px;padding:2px 9px}'
+    + '.gcv-dock-head .cnt{font-size:11.5px;color:var(--gc-text-dim,#4d5d70);background:var(--gc-surface-3,#eef2f8);border-radius:999px;padding:2px 9px}'
     + '.gcv-dock-head .x{margin-left:auto;border:0;background:#f1f4fa;color:#64748b;width:29px;height:29px;border-radius:9px;cursor:pointer;font-size:16px;line-height:1}'
     + '.gcv-dock-body{flex:1;overflow:auto;padding:12px 14px 20px}'
-    + '.gcv-dock-empty{font-size:12.5px;color:#8593a6;line-height:1.8;padding:26px 8px;text-align:center}'
-    + '.gcv-conv{border:1px solid #e6edf7;border-radius:13px;background:#fff;padding:11px 12px;margin-bottom:9px;cursor:pointer;transition:border-color .18s,box-shadow .2s,transform .18s}'
+    + '.gcv-dock-empty{font-size:12.5px;color:var(--gc-text-dim,#4d5d70);line-height:1.8;padding:26px 8px;text-align:center}'
+    + '.gcv-conv{border:1px solid var(--gc-border,#c9d5e4);border-radius:13px;background:var(--gc-surface-solid,#fff);color:var(--gc-text,#23303f);padding:11px 12px;margin-bottom:9px;cursor:pointer;transition:border-color .18s,box-shadow .2s,transform .18s}'
     + '.gcv-conv:hover{border-color:#c9dffa;box-shadow:0 8px 20px rgba(47,111,208,.12);transform:translateY(-1px)}'
     + '.gcv-conv .t{display:flex;justify-content:space-between;gap:8px;align-items:baseline}'
     + '.gcv-conv .ti{font-size:13px;font-weight:700;color:#12243a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
-    + '.gcv-conv .tm{flex:0 0 auto;font-size:11px;color:#9aa8bb}'
-    + '.gcv-conv .ex{font-size:12px;color:#7d8ca0;margin-top:4px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}'
+    + '.gcv-conv .tm{flex:0 0 auto;font-size:11px;color:var(--gc-text-dim,#4d5d70)}'
+    + '.gcv-conv .ex{font-size:12px;color:var(--gc-text-dim,#4d5d70);margin-top:4px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}'
     + '.gcv-conv .ops{display:flex;gap:8px;margin-top:8px}'
-    + '.gcv-conv .ops button{border:1px solid #e2ebf6;background:#fff;color:#3d6b9e;font-size:11.5px;border-radius:8px;padding:4px 10px;cursor:pointer}'
+    + '.gcv-conv .ops button{border:1px solid var(--gc-border-2,#adbccf);background:var(--gc-surface-2,#f4f7fb);color:var(--gc-text-strong,#16202c);font-size:11.5px;border-radius:8px;padding:4px 10px;cursor:pointer}'
     + '.gcv-conv .ops button:hover{background:#f2f8ff}'
     + '.gcv-conv .ops button.del{color:#b45309;border-color:#f0e0cc}'
     + '.gcv-msgs{padding:4px 2px 8px}'
@@ -184,10 +184,10 @@
     + '.gcv-msg .av{flex:0 0 26px;height:26px;border-radius:9px;font-size:11px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}'
     + '.gcv-msg.u .av{background:#2f6fd0}'
     + '.gcv-msg.a .av{background:#12b886}'
-    + '.gcv-msg .bd{flex:1;min-width:0;background:#fff;border:1px solid #e9eff8;border-radius:11px;padding:9px 11px;font-size:12.8px;line-height:1.72;color:#2b3b4d;white-space:pre-wrap;word-break:break-word}'
-    + '.gcv-back{display:inline-flex;align-items:center;gap:5px;border:1px solid #e2ebf6;background:#fff;color:#3d6b9e;font-size:12px;border-radius:8px;padding:5px 11px;cursor:pointer;margin-bottom:10px}'
-    + '.gcv-dock-foot{padding:10px 14px;border-top:1px solid #e9eef7;background:#fff;display:flex;gap:8px}'
-    + '.gcv-dock-foot button{flex:1;border:1px solid #dfe8f3;background:#fff;border-radius:10px;padding:9px;font-size:12.5px;color:#476179;cursor:pointer}'
+    + '.gcv-msg .bd{flex:1;min-width:0;background:var(--gc-surface-solid,#fff);border:1px solid var(--gc-border,#c9d5e4);border-radius:11px;padding:9px 11px;font-size:12.8px;line-height:1.72;color:var(--gc-text,#23303f);white-space:pre-wrap;word-break:break-word}'
+    + '.gcv-back{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--gc-border-2,#adbccf);background:var(--gc-surface-2,#f4f7fb);color:var(--gc-text-strong,#16202c);font-size:12px;border-radius:8px;padding:5px 11px;cursor:pointer;margin-bottom:10px}'
+    + '.gcv-dock-foot{padding:10px 14px;border-top:1px solid var(--gc-border,#c9d5e4);background:var(--gc-surface-solid,#fff);display:flex;gap:8px}'
+    + '.gcv-dock-foot button{flex:1;border:1px solid var(--gc-border-2,#adbccf);background:var(--gc-surface-2,#f4f7fb);border-radius:10px;padding:9px;font-size:12.5px;color:var(--gc-text,#23303f);cursor:pointer}'
     + '.gcv-dock-foot button.pri{background:linear-gradient(135deg,#2f6fd0,#1b4b96);color:#fff;border:0;font-weight:600}';
 
   var chatCache = { list: [], detail: null };
@@ -264,6 +264,11 @@
     $('gcDockX').onclick = closeDock;
     mask.onclick = closeDock;
     $('gcDockRefresh').onclick = function () { loadList(true); };
+    var quotaBtn = $('gcDockQuota');
+    if (quotaBtn) quotaBtn.onclick = function () {
+      if (window.gcUserQuota && typeof window.gcUserQuota.open === 'function') window.gcUserQuota.open();
+      else alert('配额面板脚本未加载：请刷新页面（assets/js/user-quota-widget.js）。');
+    };
     $('gcDockSave').onclick = function () { autoSave(true); };
   }
 
@@ -346,6 +351,9 @@
           var txt = m && (typeof m.content === 'string' ? m.content : JSON.stringify(m.content));
           return '<div class="gcv-msg ' + role + '"><div class="av">' + (role === 'a' ? 'AI' : '我') + '</div><div class="bd">' + esc(txt) + '</div></div>';
         }).join('') + '</div>';
+      if (!(messages || []).length) {
+        html += '<div class="gcv-dock-empty">这条会话没有正文内容（可能写入未完成），可回到问AI 聊一句后点「保存当前对话」重新写入。</div>';
+      }
       box.innerHTML = html;
       $('gcDockBack').onclick = function () { renderList(); };
       box.scrollTop = 0;
@@ -364,7 +372,7 @@
       } else if (hit && hit.messages) {
         paint(hit.title, hit.messages);
       } else {
-        box.innerHTML = '<div class="gcv-dock-empty">该会话不存在或已删除。</div>';
+        box.innerHTML = '<div class="gcv-dock-empty">' + esc((d && (d.message || d.hint)) || '该会话不存在或已被回收。') + '</div>';
       }
     }).catch(function () {
       if (hit && hit.messages) paint(hit.title, hit.messages);
@@ -374,7 +382,14 @@
 
   function intoAi(cid) {
     function put(messages, title) {
-      try { window.aiConversationHistory = (messages || []).slice(-40); } catch (e) {}
+      try {
+        window.aiConversationHistory = (messages || []).slice(-40).map(function (m) {
+          return { role: m && m.role === 'assistant' ? 'assistant' : 'user', content: m && m.content };
+        });
+      } catch (e) {}
+      /* 续聊绑定：后续自动保存写回同一 convId，而不是新建会话 */
+      try { localStorage.setItem(LS.conv, cid); } catch (e) {}
+      lastSavedLen = window.aiConversationHistory ? window.aiConversationHistory.length : 0;
       closeDock();
       if (window.openAiChat) { try { window.openAiChat(); } catch (e) {} }
       else {
@@ -413,6 +428,7 @@
 
   /* ---------- 自动保存当前对话 ---------- */
   var lastSavedText = '';
+var lastSavedLen = 0;
   function grabMessages() {
     var out = [];
     try {
@@ -441,8 +457,11 @@
     if (!manual && sig === lastSavedText) return;
     lastSavedText = sig;
 
+    /* 历史条数变少说明开了新对话（或清空了历史）：换一个新 convId，避免覆盖旧会话 */
+    var isNewChat = msgs.length < lastSavedLen;
+    lastSavedLen = msgs.length;
     var convId = '';
-    try { convId = localStorage.getItem(LS.conv) || ''; } catch (e) {}
+    if (!isNewChat) { try { convId = localStorage.getItem(LS.conv) || ''; } catch (e) {} }
     if (!convId) {
       convId = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
       try { localStorage.setItem(LS.conv, convId); } catch (e) {}
@@ -466,8 +485,15 @@
       messages: msgs.slice(-120)
     }).then(function (d) {
       if (d && d.ok) {
+        /* 服务端可能分配/复用 convId，回写本地以便后续续聊写入同一会话 */
+        if (d.convId) {
+          convId = d.convId;
+          try { localStorage.setItem(LS.conv, convId); } catch (e) {}
+          rec.convId = convId;
+        }
         chatCache.list = mergeSessions(chatCache.list.filter(function (x) { return x.convId !== convId; }));
-        if (manual) toast('已保存到云端（共 ' + (d.total || 1) + ' 条会话）');
+        if (d.hint) toast(d.hint);
+        else if (manual) toast('已保存到云端（共 ' + (d.total || 1) + ' / 上限 ' + (d.max || 10) + ' 条会话）');
       } else if (manual) {
         toast((d && d.message) || '云端保存失败，已保留在本机');
       }
@@ -520,15 +546,15 @@
       + '.gcv-bell:hover{transform:translateY(-3px) scale(1.05)}'
       + '.gcv-bell .dot{position:absolute;right:9px;top:8px;min-width:8px;height:8px;border-radius:99px;background:#ef4444;border:1.5px solid #fff;display:none}'
       + '.gcv-bell.has .dot{display:block}'
-      + '.gcv-panel{position:fixed;right:16px;bottom:266px;width:min(360px,92vw);max-height:64vh;overflow:auto;background:#fff;border:1px solid #e6edf7;'
+      + '.gcv-panel{position:fixed;right:16px;bottom:266px;width:min(360px,92vw);max-height:64vh;overflow:auto;background:var(--gc-surface-solid,#fff);color:var(--gc-text,#23303f);border:1px solid var(--gc-border,#c9d5e4);'
       + 'border-radius:16px;box-shadow:0 26px 60px rgba(15,23,42,.22);z-index:2147483400;display:none;padding:8px}'
       + '.gcv-panel.on{display:block;animation:gcvIn .24s ease}'
       + '@keyframes gcvIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}'
       + '.gcv-panel h4{margin:6px 8px 8px;font-size:13.5px;color:#12243a;display:flex;align-items:center;gap:8px}'
-      + '.gcv-nitem{padding:9px 10px;border-radius:11px;background:#f8fbff;border:1px solid #eaf1fa;margin-bottom:6px;font-size:12.5px;color:#2b3b4d;line-height:1.65}'
+      + '.gcv-nitem{padding:9px 10px;border-radius:11px;background:var(--gc-surface-2,#f4f7fb);border:1px solid var(--gc-border,#c9d5e4);margin-bottom:6px;font-size:12.5px;color:var(--gc-text,#23303f);line-height:1.65}'
       + '.gcv-nitem .nt{font-weight:700;color:#12243a;margin-bottom:2px;display:flex;justify-content:space-between;gap:8px}'
-      + '.gcv-nitem .nt span{font-weight:400;color:#9aa8bb;font-size:11px}'
-      + '.gcv-nempty{font-size:12.5px;color:#8593a6;text-align:center;padding:22px 8px}');
+      + '.gcv-nitem .nt span{font-weight:400;color:var(--gc-text-dim,#4d5d70);font-size:11px}'
+      + '.gcv-nempty{font-size:12.5px;color:var(--gc-text-dim,#4d5d70);text-align:center;padding:22px 8px}');
 
     var b = document.createElement('button');
     b.id = 'gcNotifyBell';
@@ -543,7 +569,7 @@
     var p = document.createElement('div');
     p.className = 'gcv-panel';
     p.id = 'gcNotifyPanel';
-    p.innerHTML = '<h4>消息通知<span style="margin-left:auto;font-size:11.5px;color:#8593a6" id="gcNotifyAll">全部已读</span></h4><div id="gcNotifyList"></div>';
+    p.innerHTML = '<h4>消息通知<span style="margin-left:auto;font-size:11.5px;color:var(--gc-text-dim,#4d5d70)" id="gcNotifyAll">全部已读</span></h4><div id="gcNotifyList"></div>';
     document.body.appendChild(p);
 
     b.onclick = function () {

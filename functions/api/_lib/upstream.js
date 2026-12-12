@@ -204,7 +204,7 @@ export function degradeKindOf(errorCode, exhausted) {
   if (code === ERR.RATE_LIMITED || code === 'rate_limited' || exhausted) return 'ratelimited';
   if (code === ERR.NOT_CONFIGURED) return 'notconfigured';
   if (code === 'queue_timeout') return 'busy';
-  if (code === ERR.UPSTREAM_TIMEOUT) return 'unavailable';
+  if (code === ERR.UPSTREAM_TIMEOUT) return 'timeout';
   return 'unavailable';
 }
 

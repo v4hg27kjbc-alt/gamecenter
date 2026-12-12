@@ -1083,8 +1083,38 @@
     var body = el('div', '', '<div class="gcf-loading"><span class="gcf-spinner"></span>正在读取…</div>');
     panel.appendChild(body);
 
+    /* 人脸引擎状态行：Human / face-api 任一通道就绪即显示「可用」，全部失败才显示「不可用」并附原因。
+     * 之前状态被错误置为不可用但仍能导入人脸，用户看到的提示与真实能力不一致。 */
+    function engineStatusLine() {
+      var box = el('p', 'gcf-tip gcf-engine-state', '人脸引擎：检测中…');
+      function paint() {
+        var E = window.GCFaceEngine;
+        if (!E || typeof E.status !== 'function') {
+          box.className = 'gcf-tip err';
+          box.textContent = '人脸引擎脚本未加载：请刷新页面；若仍失败，说明 assets/js/gc-face-engine.js 未成功部署。';
+          return;
+        }
+        var st = E.status() || {};
+        if (st.available) {
+          box.className = 'gcf-tip gcf-engine-state';
+          box.textContent = '人脸引擎：可用（' + (st.engine === 'human' ? 'Human 本地引擎' : 'face-api 备用引擎') + '）';
+        } else {
+          box.className = 'gcf-tip err gcf-engine-state';
+          box.textContent = '人脸引擎：不可用 — ' + (st.reason || '模型加载失败，请刷新页面重试');
+        }
+      }
+      try {
+        var E0 = window.GCFaceEngine;
+        if (E0 && typeof E0.load === 'function') {
+          E0.load().then(paint, paint);
+        } else paint();
+      } catch (e) { paint(); }
+      return box;
+    }
+
     function render(r) {
       body.innerHTML = '';
+      try { body.appendChild(engineStatusLine()); } catch (e0) { /* 状态行失败不影响主流程 */ }
       var faces = (r && r.faces) || [];
       bindState.count = faces.length;
       bindState.faces = faces;

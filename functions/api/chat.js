@@ -52,6 +52,7 @@ import { buildFingerprint, imageHashOf, cacheEnabled, cacheGet, cachePut } from 
 import { callUpstream, parseCompletion, usageTokens } from './_lib/upstream.js';
 import { logCall, logAsk, computeCost } from './_lib/logging.js';
 import { getPrewarmAnswer } from './_lib/prewarm.js';
+import { checkAndConsume as consumeUserQuota } from './_lib/userquota.js';
 import {
   isFlagshipRoute,
   resolveQuotaScope,
@@ -436,6 +437,35 @@ export async function handleChat(context, options) {
       );
     }
   }
+
+  /* ---------- 8.5 每用户每日配额（KV / 操作次数 / 额度，硬上限） ----------
+   * 登录用户按账号计；未登录按访客哈希计。超限直接拒绝并返回剩余额度，不降级、不静默。
+   * 判断在写入前完成（checkAndConsume 内部先读后写），缓存命中与预生成命中在上方已返回，不消耗配额。
+   */
+  var uqId = acctUid || ('v:' + visitorHash);
+  var uqCost = { kv: 2, op: 1, quota: (route.tier === 'flagship' ? 2 : 1), action: feature };
+  var uqState = await consumeUserQuota(env, uqId, uqCost);
+  if (!uqState.ok) {
+    var uqBody = {
+      ok: false,
+      error: uqState.code || 'user_quota_exceeded',
+      message: uqState.message || '今日配额已用完',
+      hint: uqState.hint || '',
+      exceeded: uqState.exceeded || '',
+      remaining: uqState.remaining || null,
+      day: uqState.day || '',
+      requestId: requestId
+    };
+    var uqStatus = (uqState.code === 'not_configured') ? 503 : (uqState.code === 'login_required' ? 401 : 429);
+    return fail(uqBody.error, uqBody.message, uqStatus, Object.assign({}, cors.headers, { 'X-User-Quota': 'exceeded' }), {
+      hint: uqBody.hint,
+      exceeded: uqBody.exceeded,
+      remaining: uqBody.remaining,
+      day: uqBody.day
+    });
+  }
+  baseHeaders['X-User-Quota'] = 'ok';
+  baseHeaders['X-User-Quota-Remaining'] = String((uqState.remaining && uqState.remaining.quota) || 0);
 
   /* ---------- 9. 上游调用（按 provider 分别串行排队 + 429 指数退避，各上游并发上限 1） ---------- */
   /* 全站限定 Kimi：仅当显式请求 zhipu 时才允许切 kimi 兜底；kimi 请求不再切智谱 */

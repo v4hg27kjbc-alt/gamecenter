@@ -69,6 +69,12 @@
   var loadPromise = null;
   var humanBroken = false;
   var faceapiLoading = null;
+  /* 分通道就绪状态：任一通道就绪即视为"可用"，全部通道失败才算"不可用" */
+  var humanReady = false;
+  var faceapiReady = false;
+  var lastError = '';       // 最近一次失败原因（中文，前台可直接展示）
+  var lastErrorCode = '';   // 机器可读的错误码
+  var loadAttempts = 0;
 
   /* ---------------- 通用工具 ---------------- */
 
@@ -277,7 +283,15 @@
       return null;
     }).then(function () {
       mode = 'human';
+      humanReady = true;
+      lastError = '';
+      lastErrorCode = '';
       return true;
+    }).catch(function (err) {
+      humanReady = false;
+      lastError = 'Human 引擎加载失败：' + ((err && err.message) || '未知原因');
+      lastErrorCode = 'human_load_failed';
+      throw err;
     });
   }
 
@@ -356,9 +370,12 @@
           };
         });
       });
-    }).catch(function () {
-      /* Human 任意环节失败：标记并在下次静默回落 face-api */
+    }).catch(function (err) {
+      /* Human 运行期任意环节失败：标记本通道失败并静默回落 face-api（不直接判为"不可用"） */
       humanBroken = true;
+      humanReady = false;
+      lastError = 'Human 引擎运行异常，已切换到备用引擎：' + ((err && err.message) || '未知原因');
+      lastErrorCode = 'human_runtime_failed';
       return switchToFaceapi().then(function () { return faceapiDetect(video); });
     });
   }
@@ -376,14 +393,28 @@
   }
 
   function loadFaceapi() {
+    if (faceapiReady && global.faceapi) return Promise.resolve(true);
     if (global.faceapi) {
-      return loadFaceapiModels().then(function () { mode = 'faceapi'; return true; });
+      return loadFaceapiModels().then(function () {
+        mode = 'faceapi'; faceapiReady = true; lastError = ''; lastErrorCode = ''; return true;
+      }).catch(function (err) {
+        faceapiReady = false;
+        lastError = 'face-api 引擎加载失败：' + ((err && err.message) || '未知原因');
+        lastErrorCode = 'faceapi_load_failed';
+        throw err;
+      });
     }
     if (faceapiLoading) return faceapiLoading;
     faceapiLoading = injectScript(FACEAPI_SCRIPT, 'faceapi')
       .then(loadFaceapiModels)
-      .then(function () { mode = 'faceapi'; return true; })
-      .catch(function (err) { faceapiLoading = null; throw err; });
+      .then(function () { mode = 'faceapi'; faceapiReady = true; lastError = ''; lastErrorCode = ''; return true; })
+      .catch(function (err) {
+        faceapiLoading = null;
+        faceapiReady = false;
+        lastError = 'face-api 引擎加载失败：' + ((err && err.message) || '未知原因');
+        lastErrorCode = 'faceapi_load_failed';
+        throw err;
+      });
     return faceapiLoading;
   }
 
@@ -454,32 +485,89 @@
 
   /* ---------------- 统一装配 ---------------- */
 
+  /* 任一通道就绪即视为可用：Human v3 为主，face-api 为备用 */
+  function anyReady() {
+    if (humanReady && !humanBroken) return true;
+    if (faceapiReady) return true;
+    if (mode === 'faceapi' && global.faceapi && global.faceapi.nets) return true;
+    return false;
+  }
+
+  /* 引擎状态：前台据此渲染"可用 / 不可用 + 原因"，不再只看单一标志位 */
+  function status() {
+    var avail = anyReady();
+    var reason = '';
+    if (!avail) {
+      reason = lastError || '人脸识别引擎尚未就绪：请确认浏览器允许加载本地模型（assets/vendor/human），或刷新页面重试';
+    }
+    return {
+      available: avail,
+      engine: avail ? (humanReady && !humanBroken ? 'human' : 'faceapi') : 'none',
+      humanReady: humanReady,
+      faceapiReady: faceapiReady,
+      humanBroken: humanBroken,
+      code: avail ? '' : (lastErrorCode || 'engine_not_ready'),
+      reason: reason,
+      attempts: loadAttempts
+    };
+  }
+
   function load() {
-    if (ready) return Promise.resolve(true);
-    if (loadPromise) return loadPromise;
-    loadPromise = (humanBroken ? Promise.reject(new Error('human disabled')) : loadHuman())
-      .then(function () { ready = true; return true; })
+    if (anyReady()) { ready = true; return Promise.resolve(true); }
+    if (loadPromise && !loadPromise.__done) return loadPromise;
+    loadAttempts++;
+    var p = (humanBroken
+        ? Promise.reject(new Error('Human 引擎已被标记为运行异常，改用备用引擎'))
+        : loadHuman()
+      )
+      .then(function () {
+        ready = anyReady();
+        return ready;
+      })
       .catch(function () {
-        return loadFaceapi().then(function () { ready = true; return true; });
+        return loadFaceapi().then(function () {
+          ready = anyReady();
+          return ready;
+        });
       })
       .catch(function (err) {
-        loadPromise = null;
         ready = false;
-        throw err;
+        if (!lastError) {
+          lastError = '两条人脸引擎均加载失败（Human / face-api）：' + ((err && err.message) || '未知原因') +
+            '；请确认 assets/vendor/human 下的模型文件可访问';
+          lastErrorCode = 'all_engines_failed';
+        }
+        var e = new Error(lastError);
+        e.code = lastErrorCode || 'all_engines_failed';
+        e.status = status();
+        throw e;
       });
-    return loadPromise;
+    loadPromise = p;
+    var mark = function () { try { p.__done = true; } catch (e) {} };
+    p.then(mark, mark);
+    return p;
   }
 
   function isReady() {
-    return ready && (mode === 'human' || !!global.faceapi);
+    return anyReady();
   }
 
   function detect(video) {
-    if (!isReady() || !video || !video.videoWidth) return Promise.resolve(null);
+    if (!video || !video.videoWidth) return Promise.resolve(null);
+    if (!anyReady()) {
+      /* 曾经失败过一次也能自动重试，避免"显示不可用但仍可导入"的状态割裂 */
+      return load().then(function () { return detect(video); }).catch(function () { return null; });
+    }
     if (mode === 'human' && !humanBroken) {
       return humanDetect(video).catch(function () {
         return switchToFaceapi().then(function () { return faceapiDetect(video); });
       });
+    }
+    /* Human 已失效：确保备用引擎装载完成后再检测，避免直接返回 null */
+    if (!faceapiReady) {
+      return switchToFaceapi().then(function (okk) {
+        return okk ? faceapiDetect(video) : null;
+      }).catch(function () { return null; });
     }
     return faceapiDetect(video);
   }
@@ -523,7 +611,8 @@
     cosine: cosine,
     pickTopFrames: pickTopFrames,
     qualityOf: qualityOf,
-    engine: function () { return mode; },
+    status: status,
+    engine: function () { return anyReady() ? (humanReady && !humanBroken ? 'human' : 'faceapi') : 'none'; },
     TH: TH,
     QGATE: QGATE
   };
