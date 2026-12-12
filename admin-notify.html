@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>消息通知管理 · 后台</title>
+<style>
+  :root{color-scheme:light dark}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       background:#f1f5f9;color:#0f172a;font-size:14px;line-height:1.6}
+  .an-head{background:linear-gradient(120deg,#0f172a,#1e3a8a);color:#e2e8f0;padding:18px 22px;display:flex;flex-wrap:wrap;
+           gap:12px;align-items:center}
+  .an-head h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.3px}
+  .an-head .sub{font-size:12px;opacity:.72}
+  .an-head .grow{flex:1}
+  .an-token{display:flex;gap:6px;align-items:center;font-size:12px}
+  .an-token input{width:230px;padding:6px 9px;border-radius:8px;border:1px solid rgba(226,232,240,.35);
+                  background:rgba(15,23,42,.55);color:#e2e8f0;font-size:12px}
+  .an-token button{padding:6px 11px;border-radius:8px;border:0;background:#3b82f6;color:#fff;font-size:12px;cursor:pointer}
+  .an-wrap{max-width:1080px;margin:16px auto 60px;padding:0 14px}
+  .an-tabs{display:flex;gap:8px;margin-bottom:14px}
+  .an-tab{border:1px solid #cbd5e1;background:#fff;color:#0f172a;padding:8px 16px;border-radius:10px;cursor:pointer;font-size:13px;font-weight:600}
+  .an-tab.on{background:#2563eb;border-color:#2563eb;color:#fff}
+  .an-pane{display:none}
+  .an-pane.on{display:block}
+  .an-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px 18px;margin-bottom:14px;
+           box-shadow:0 1px 3px rgba(15,23,42,.05)}
+  .an-card h2{font-size:14px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+  .an-card h2 .n{width:20px;height:20px;border-radius:50%;background:#2563eb;color:#fff;font-size:12px;
+                 display:flex;align-items:center;justify-content:center;font-weight:700}
+  .an-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+  .an-row>label{font-size:12.5px;color:#475569;min-width:64px}
+  input[type=text],input[type=tel],input[type=number],input[type=datetime-local],input[type=time],select,textarea{
+    padding:8px 10px;border:1px solid #cbd5e1;border-radius:9px;font-size:13px;color:#0f172a;background:#fff;font-family:inherit}
+  input[type=text],input[type=tel]{min-width:220px}
+  textarea{width:100%;min-height:132px;resize:vertical;line-height:1.65}
+  select{min-width:150px}
+  .an-flex{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start}
+  .an-col{flex:1;min-width:280px}
+  .an-tpl-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-bottom:6px}
+  .an-tpl{text-align:left;border:1px solid #e2e8f0;background:#f8fafc;border-radius:11px;padding:9px 11px;cursor:pointer;
+          display:flex;flex-direction:column;gap:2px;font-family:inherit}
+  .an-tpl b{font-size:13px;color:#0f172a}
+  .an-tpl span{font-size:11.5px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .an-tpl i{font-size:11px;color:#94a3b8;font-style:normal}
+  .an-tpl.on{border-color:#2563eb;background:#eff6ff;box-shadow:0 0 0 1px #2563eb inset}
+  .an-users{max-height:250px;overflow:auto;border:1px solid #e2e8f0;border-radius:11px;padding:6px;background:#f8fafc}
+  .an-user{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px}
+  .an-user:hover{background:#eef2ff}
+  .an-user .u-name{font-weight:600;min-width:88px}
+  .an-user .u-phone{color:#475569;font-family:ui-monospace,Menlo,monospace}
+  .an-user .u-uid{color:#94a3b8;font-size:11px;margin-left:auto}
+  .an-selbox{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;min-height:26px}
+  .an-chip{background:#dbeafe;color:#1e3a8a;border-radius:999px;padding:3px 10px;font-size:12px;display:inline-flex;gap:6px;align-items:center}
+  .an-chip b{cursor:pointer;opacity:.6;font-weight:700}
+  .an-chip b:hover{opacity:1}
+  .an-empty{color:#94a3b8;font-size:12.5px;padding:18px 10px;text-align:center}
+  .an-empty-inline{color:#94a3b8;font-size:12px}
+  .an-btn{border:0;border-radius:10px;padding:10px 20px;font-size:13.5px;font-weight:700;cursor:pointer;
+          background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;font-family:inherit}
+  .an-btn:disabled{opacity:.6;cursor:default}
+  .an-btn.ghost{background:#e2e8f0;color:#0f172a;font-weight:600}
+  .an-link{border:0;background:transparent;color:#2563eb;cursor:pointer;font-size:12.5px;padding:0;font-family:inherit}
+  .an-dim{color:#cbd5e1}
+  .an-seg{display:inline-flex;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden}
+  .an-seg button{border:0;background:#fff;padding:7px 14px;font-size:12.5px;cursor:pointer;color:#334155;font-family:inherit}
+  .an-seg button.on{background:#2563eb;color:#fff;font-weight:600}
+  .an-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#334155;cursor:pointer}
+  .an-msg{display:none;padding:10px 13px;border-radius:10px;font-size:13px;margin-bottom:12px}
+  .an-msg.on{display:block}
+  .an-msg.ok{background:#dcfce7;color:#166534}
+  .an-msg.info{background:#dbeafe;color:#1e3a8a}
+  .an-msg.error{background:#fee2e2;color:#991b1b}
+  .an-table{width:100%;border-collapse:collapse;font-size:12.5px}
+  .an-table th,.an-table td{border-bottom:1px solid #eef2f6;padding:7px 8px;text-align:left;vertical-align:top}
+  .an-table th{background:#f8fafc;color:#475569;font-weight:600;white-space:nowrap}
+  .st-pending,.st-scheduled{color:#b45309}
+  .st-active{color:#1d4ed8;font-weight:600}
+  .st-sent{color:#047857}
+  .st-revoked{color:#94a3b8;text-decoration:line-through}
+  .an-result{display:none;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:12px 14px;margin-top:12px}
+  .an-result.on{display:block}
+  .an-result .r-title{font-weight:700;color:#166534;margin-bottom:6px}
+  .an-result .r-line{font-size:12.5px;color:#334155;margin-bottom:4px}
+  #anStats{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:#475569;margin-bottom:10px}
+  #anStats b{color:#0f172a}
+  #anStats .an-time{margin-left:auto;color:#94a3b8}
+  .an-hint{font-size:11.5px;color:#94a3b8;margin-top:4px}
+  .an-foot{max-width:1080px;margin:0 auto 40px;padding:0 14px;font-size:11.5px;color:#94a3b8;text-align:center}
+  @media (prefers-color-scheme:dark){
+    body{background:#0b1120;color:#e2e8f0}
+    .an-card{background:#111827;border-color:#1f2937}
+    .an-tab{background:#111827;border-color:#334155;color:#e2e8f0}
+    .an-tpl{background:#0f172a;border-color:#1f2937}
+    .an-tpl b{color:#e2e8f0}
+    .an-users{background:#0f172a;border-color:#1f2937}
+    .an-user:hover{background:#1e293b}
+    input,select,textarea{background:#0f172a;color:#e2e8f0;border-color:#334155}
+    .an-table th{background:#0f172a;color:#cbd5e1}
+    .an-table td{border-color:#1f2937}
+    .an-seg button{background:#0f172a;color:#cbd5e1}
+    .an-btn.ghost{background:#1e293b;color:#e2e8f0}
+    .an-result{background:#052e16;border-color:#166534}
+    .an-result .r-line{color:#cbd5e1}
+  }
+</style>
+</head>
+<body>
+<div class="an-head">
+  <h1>消息通知管理</h1>
+  <span class="sub">单发 / 批量群发 / 定时循环 / 奖励券 / 发送记录</span>
+  <span class="grow"></span>
+  <span class="an-token">
+    <input type="password" id="anToken" placeholder="管理员令牌 X-Admin-Token" autocomplete="off">
+    <button type="button" id="anTokenSave">保存令牌</button>
+  </span>
+</div>
+
+<div class="an-wrap">
+  <div class="an-msg" id="anMsg"></div>
+
+  <div class="an-tabs">
+    <button type="button" class="an-tab on" data-tab="compose">编写通知</button>
+    <button type="button" class="an-tab" data-tab="tasks">任务与发送记录</button>
+  </div>
+
+  <!-- 编写通知 -->
+  <div class="an-pane on" data-pane="compose">
+    <div class="an-card">
+      <h2><span class="n">1</span>选择收件人</h2>
+      <div class="an-row">
+        <input type="text" id="anSearch" placeholder="输入手机号 / 用户名 / UID 搜索，如 13801009767">
+        <button type="button" class="an-btn ghost" id="anSearchBtn">搜索用户</button>
+        <label class="an-check"><input type="checkbox" id="anAll">全部用户群发</label>
+      </div>
+      <div class="an-flex">
+        <div class="an-col">
+          <div class="an-users" id="anTargetList">
+            <div class="an-empty">输入关键词搜索后台用户（支持手机号、用户名、UID）</div>
+          </div>
+          <div class="an-row" style="margin-top:8px">
+            <button type="button" class="an-btn ghost" id="anSelAll">全选当前结果</button>
+            <button type="button" class="an-btn ghost" id="anSelNone">清空选择</button>
+            <span class="an-hint">已选 <b id="anSelCount">0</b> 人</span>
+          </div>
+        </div>
+        <div class="an-col">
+          <div class="an-hint" style="margin-bottom:6px">已选收件人：</div>
+          <div class="an-selbox" id="anSelected"><span class="an-empty-inline">尚未选择收件人</span></div>
+          <label class="an-check" style="margin-top:12px">
+            <input type="checkbox" id="anGuest" checked>未登录用户也能看到这条通知（显示未读红点）
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="an-card">
+      <h2><span class="n">2</span>通知内容（可选内置模板或自定义）</h2>
+      <div class="an-tpl-list" id="anTplList">
+        <div class="an-empty">模板加载中…</div>
+      </div>
+      <div class="an-hint" style="margin-bottom:10px">模板中的 <code>{username}</code> 会在发送时自动替换为收件人名称。</div>
+      <div class="an-row">
+        <label>通知标题</label>
+        <input type="text" id="anTitle" style="flex:1;min-width:280px" placeholder="例如：你的专属券码已到账" maxlength="120">
+      </div>
+      <div class="an-row" style="align-items:flex-start">
+        <label style="padding-top:8px">通知正文</label>
+        <div style="flex:1">
+          <textarea id="anText" placeholder="支持换行，可用 {username} 占位符" maxlength="2000"></textarea>
+        </div>
+      </div>
+      <div class="an-row">
+        <label>通知类型</label>
+        <select id="anType">
+          <option value="system">系统通知</option>
+          <option value="coupon">券码奖励</option>
+          <option value="account">账号通知</option>
+          <option value="activity">活动通知</option>
+          <option value="test">功能测试</option>
+          <option value="notice">站内公告</option>
+          <option value="order">订单通知</option>
+        </select>
+        <label style="margin-left:8px">级别</label>
+        <span class="an-seg" id="anLevel">
+          <button type="button" data-lv="info" class="on">普通</button>
+          <button type="button" data-lv="success">成功</button>
+          <button type="button" data-lv="warning">提醒</button>
+          <button type="button" data-lv="important">重要</button>
+        </span>
+      </div>
+      <div class="an-row">
+        <label>跳转链接</label>
+        <input type="text" id="anUrl" style="flex:1;min-width:280px" placeholder="https://henry126923.pages.dev/test-face（可留空）">
+      </div>
+    </div>
+
+    <div class="an-card">
+      <h2><span class="n">3</span>关联奖励券</h2>
+      <div class="an-row">
+        <span class="an-seg" id="anCouponMode">
+          <button type="button" data-cm="none" class="on">不带券</button>
+          <button type="button" data-cm="generate">生成专属券（自动绑定）</button>
+          <button type="button" data-cm="existing">关联已有券码</button>
+        </span>
+      </div>
+      <div id="anCouponGen" style="display:none">
+        <div class="an-row">
+          <label>券类型</label>
+          <input type="text" id="anCouponType" value="站内通知券" style="min-width:160px">
+          <label>面值/额度</label>
+          <input type="text" id="anCouponValue" placeholder="如 10 或 5GB" style="min-width:120px">
+          <label>有效期(天)</label>
+          <input type="number" id="anCouponDays" value="30" min="0" max="3650" style="min-width:90px;width:110px">
+        </div>
+        <div class="an-row">
+          <label>券备注</label>
+          <input type="text" id="anCouponNote" placeholder="如：登录测试奖励券" style="flex:1;min-width:220px">
+        </div>
+        <div class="an-hint">将为每位收件人生成一张专属券码，并与该用户手机号/UID 绑定；用户点击「立即领取」后自动入账，无需手输券码。</div>
+      </div>
+      <div id="anCouponExist" style="display:none">
+        <div class="an-row">
+          <label>券码</label>
+          <input type="text" id="anCouponCode" placeholder="如 GCN3F9A1B2C" style="min-width:220px">
+        </div>
+        <div class="an-hint">关联已有券码时，所有收件人共用同一券码，按该券码的使用次数限制领取。</div>
+      </div>
+    </div>
+
+    <div class="an-card">
+      <h2><span class="n">4</span>发送时机</h2>
+      <div class="an-row">
+        <label class="an-check"><input type="radio" name="anWhen" value="now" checked>立即发送</label>
+        <label class="an-check"><input type="radio" name="anWhen" value="at">定时发送</label>
+        <label class="an-check"><input type="radio" name="anWhen" value="daily">每天固定时间循环</label>
+      </div>
+      <div class="an-row" id="anWhenAt" style="display:none">
+        <label>发送时间</label>
+        <input type="datetime-local" id="anAt">
+        <span class="an-hint">按北京时间（UTC+8）解释</span>
+      </div>
+      <div class="an-row" id="anWhenDaily" style="display:none">
+        <label>每天</label>
+        <input type="time" id="anDaily" value="09:00">
+        <span class="an-hint">服务器按 UTC+8 判断，到点后由任意一次接口访问惰性投递</span>
+      </div>
+      <div class="an-row" style="margin-top:6px">
+        <button type="button" class="an-btn" id="anSend">发送通知</button>
+        <span class="an-hint">立即发送会同步投递到用户通知中心；定时/循环任务到期后自动投递。</span>
+      </div>
+      <div id="anResult"></div>
+    </div>
+  </div>
+
+  <!-- 任务与记录 -->
+  <div class="an-pane" data-pane="tasks">
+    <div class="an-card">
+      <h2><span class="n">◆</span>任务概览</h2>
+      <div id="anStats"></div>
+      <div class="an-row"><button type="button" class="an-btn ghost" id="anReload">刷新</button></div>
+      <div id="anTaskList"><div class="an-empty">加载中…</div></div>
+    </div>
+    <div class="an-card">
+      <h2><span class="n">◆</span>发送记录</h2>
+      <div id="anLogList"><div class="an-empty">加载中…</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="an-foot">消息通知管理 · 站内通知 v4.0 · 数据存储于 KV，投递为惰性触发（有访问即投递）</div>
+<script src="/assets/js/admin-notify.js" defer></script>
+</body>
+</html>

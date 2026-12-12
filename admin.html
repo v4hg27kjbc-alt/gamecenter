@@ -1455,6 +1455,7 @@ td.check-col { width: 34px; text-align: center; }
       <a href="#" class="nav-item nav-primary-item" data-page="banners" data-role="owner,admin">横幅管理</a>
       <a href="#" class="nav-item nav-primary-item" data-page="ads" data-role="owner,admin">广告管理</a>
       <a href="#" class="nav-item nav-primary-item" data-page="toasts" data-role="owner,admin">通知管理</a>
+      <a href="/admin-notify" target="_blank" rel="noopener" class="nav-item nav-primary-item" data-role="owner,admin" data-nav-ext="notify" title="站内消息通知：单发 / 群发 / 定时 / 奖励券 / 发送记录" onclick="event.preventDefault(); event.stopImmediatePropagation(); window.open('/admin-notify','_blank');">消息通知 <span style="font-size:11px;opacity:.65">↗</span></a>
       <a href="#" class="nav-item nav-primary-item" data-page="goods" data-role="owner,admin">商品管理</a>
       <a href="#" class="nav-item nav-primary-item" data-page="face" data-role="owner,admin">人脸管理</a>
       <a href="#" class="nav-item nav-primary-item" data-page="aientries" data-role="owner,admin">AI 入口管理</a>
@@ -4610,6 +4611,23 @@ td.check-col { width: 34px; text-align: center; }
         btn.setAttribute('data-sa-name', u.username || '');
         c9.appendChild(btn);
       });
+      /* 发通知：跳转消息通知管理页并预填该主站账号 */
+      var nb2 = document.createElement('button');
+      nb2.type = 'button';
+      nb2.className = 'btn btn-primary';
+      nb2.style.fontSize = '12px';
+      nb2.style.marginRight = '4px';
+      nb2.textContent = '发通知';
+      nb2.title = '给该主站账号发送站内消息通知';
+      nb2.setAttribute('data-sa-notify', u.uid || '');
+      nb2.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var q = [];
+        if (u.uid) q.push('uid=' + encodeURIComponent(u.uid));
+        if (u.username) q.push('name=' + encodeURIComponent(u.username));
+        window.open('/admin-notify' + (q.length ? ('?' + q.join('&')) : ''), '_blank');
+      });
+      c9.insertBefore(nb2, c9.firstChild);
       tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); tr.appendChild(c4);
       tr.appendChild(c5); tr.appendChild(c6); tr.appendChild(c7); tr.appendChild(c8); tr.appendChild(c9);
       tbody.appendChild(tr);
@@ -4769,7 +4787,25 @@ td.check-col { width: 34px; text-align: center; }
         b.setAttribute('data-user-act', acts[k].act);
         c6.appendChild(b);
       }
-      tr.appendChild(c0); tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c2b); tr.appendChild(c2c); tr.appendChild(c3); tr.appendChild(c4); tr.appendChild(c5); tr.appendChild(c6);
+      /* 发通知：跳转消息通知管理页并预填该用户 */
+      var c6n = document.createElement('button');
+      c6n.type = 'button';
+      c6n.className = 'btn btn-primary';
+      c6n.style.padding = '2px 9px'; c6n.style.fontSize = '12px'; c6n.style.marginRight = '4px';
+      c6n.textContent = '发通知';
+      c6n.title = '给该用户发送站内消息通知（可带奖励券 / 定时）';
+      c6n.setAttribute('data-user-notify', u.phone || u.username || '');
+      c6n.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var q = [];
+        if (u.phone) q.push('phone=' + encodeURIComponent(u.phone));
+        if (u.username) q.push('name=' + encodeURIComponent(u.username));
+        if (u.siteUid) q.push('uid=' + encodeURIComponent(u.siteUid));
+        window.open('/admin-notify' + (q.length ? ('?' + q.join('&')) : ''), '_blank');
+      });
+      var c6w = c6;
+      c6.insertBefore(c6n, c6.firstChild);
+      tr.appendChild(c0); tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c2b); tr.appendChild(c2c); tr.appendChild(c3); tr.appendChild(c4); tr.appendChild(c5); tr.appendChild(c6w);
       tbody.appendChild(tr);
     });
   }
