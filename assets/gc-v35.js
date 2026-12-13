@@ -537,6 +537,49 @@ var lastSavedLen = 0;
     return fetch(url, opt).then(function (r) { return r.json(); });
   }
 
+  /* v4.1：入口仅对「已登录 + 有未读消息」的用户展示；无消息时连空面板都不出现 */
+  function gcLoggedIn() {
+    if (tk()) return true;
+    try {
+      if (localStorage.getItem('gc_acct_user') || localStorage.getItem('gc_user')) return true;
+    } catch (e) {}
+    return false;
+  }
+  function closeNotifyPanel() {
+    var p = document.getElementById('gcNotifyPanel');
+    if (p) p.classList.remove('on');
+  }
+  function gcToast(msg) {
+    var el = document.getElementById('gcNotifyTip');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'gcNotifyTip';
+      el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:2147483500;'
+        + 'background:rgba(18,36,58,.92);color:#fff;padding:9px 16px;border-radius:10px;font-size:12.5px;line-height:1.5;'
+        + 'max-width:80vw;text-align:center;box-shadow:0 10px 24px rgba(15,23,42,.28);opacity:0;pointer-events:none;transition:opacity .2s';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.style.opacity = '1';
+    if (el._hideTimer) clearTimeout(el._hideTimer);
+    el._hideTimer = setTimeout(function () { el.style.opacity = '0'; }, 1800);
+  }
+
+  function syncNotifyEntry(unread) {
+    var show = gcLoggedIn() && (unread || 0) > 0;
+    var entry = document.getElementById('gcEntryNotify');
+    if (entry) {
+      entry.style.display = show ? '' : 'none';
+      entry.setAttribute('aria-hidden', show ? 'false' : 'true');
+    }
+    var bell = document.getElementById('gcNotifyBell');
+    if (bell) {
+      bell.classList.toggle('has', show);
+      bell.style.display = 'none';   /* 悬浮铃铛保持隐藏，入口只走文字链接 */
+    }
+    if (!show) closeNotifyPanel();
+  }
+
   function buildBell() {
     if (document.getElementById('gcNotifyBell')) return;
     styleOnce('gcV35BellCss',
@@ -554,7 +597,12 @@ var lastSavedLen = 0;
       + '.gcv-nitem{padding:9px 10px;border-radius:11px;background:var(--gc-surface-2,#f4f7fb);border:1px solid var(--gc-border,#c9d5e4);margin-bottom:6px;font-size:12.5px;color:var(--gc-text,#23303f);line-height:1.65}'
       + '.gcv-nitem .nt{font-weight:700;color:#12243a;margin-bottom:2px;display:flex;justify-content:space-between;gap:8px}'
       + '.gcv-nitem .nt span{font-weight:400;color:var(--gc-text-dim,#4d5d70);font-size:11px}'
-      + '.gcv-nempty{font-size:12.5px;color:var(--gc-text-dim,#4d5d70);text-align:center;padding:22px 8px}');
+      + '.gcv-nempty{font-size:12.5px;color:var(--gc-text-dim,#4d5d70);text-align:center;padding:22px 8px}'
+      + '.gcv-panel h4 .gcv-nx{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;'
+      + 'border-radius:50%;border:1px solid var(--gc-border,#c9d5e4);background:var(--gc-surface-2,#f4f7fb);'
+      + 'color:var(--gc-text-dim,#4d5d70);font-size:15px;line-height:1;cursor:pointer;transition:background .15s,color .15s}'
+      + '.gcv-panel h4 .gcv-nx:hover{background:#ef4444;border-color:#ef4444;color:#fff}'
+      + '.gcv-panel h4 .gcv-nx:focus-visible{outline:2px solid #2f6fd0;outline-offset:2px}');
 
     var b = document.createElement('button');
     b.id = 'gcNotifyBell';
@@ -569,53 +617,89 @@ var lastSavedLen = 0;
     var p = document.createElement('div');
     p.className = 'gcv-panel';
     p.id = 'gcNotifyPanel';
-    p.innerHTML = '<h4>消息通知<span style="margin-left:auto;font-size:11.5px;color:var(--gc-text-dim,#4d5d70)" id="gcNotifyAll">全部已读</span></h4><div id="gcNotifyList"></div>';
+    p.innerHTML = '<h4>消息通知<span style="margin-left:auto;font-size:11.5px;color:var(--gc-text-dim,#4d5d70);cursor:pointer" id="gcNotifyAll">全部已读</span>'
+      + '<span class="gcv-nx" id="gcNotifyX" role="button" tabindex="0" aria-label="关闭通知" title="关闭">&times;</span></h4><div id="gcNotifyList"></div>';
     document.body.appendChild(p);
 
-    b.onclick = function () {
-      p.classList.toggle('on');
-      if (p.classList.contains('on')) loadNotify();
+    function togglePanel() {
+      if (p.classList.contains('on')) { p.classList.remove('on'); return; }
+      if (!gcLoggedIn()) { gcToast('请先登录后再查看站内消息'); return; }
+      p.classList.add('on');
+      loadNotify();
+    }
+
+    b.onclick = function (e) {
+      e.stopPropagation();
+      togglePanel();
     };
-    document.getElementById('gcNotifyAll').onclick = function () {
+    var allBtn = document.getElementById('gcNotifyAll');
+    if (allBtn) allBtn.onclick = function (e) {
+      e.stopPropagation();
       notifyApi('?action=readall&scope=user').then(function () { loadNotify(); }).catch(function () {});
     };
+    /* 关闭叉 */
+    var nx = document.getElementById('gcNotifyX');
+    function doClose() { p.classList.remove('on'); }
+    if (nx) {
+      nx.onclick = function (e) { e.stopPropagation(); e.preventDefault(); doClose(); };
+      nx.onkeydown = function (e) {
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); doClose(); }
+      };
+    }
+    /* 点面板外空白处关闭 */
     document.addEventListener('click', function (e) {
       if (!p.classList.contains('on')) return;
       if (p.contains(e.target) || b.contains(e.target)) return;
-      p.classList.remove('on');
+      doClose();
+    });
+    /* Esc 关闭 */
+    document.addEventListener('keydown', function (e) {
+      if ((e.key === 'Escape' || e.key === 'Esc') && p.classList.contains('on')) doClose();
     });
   }
 
   function loadNotify() {
     var list = document.getElementById('gcNotifyList');
     if (!list) return;
+    /* 未登录：不请求、不展示，直接隐藏入口并收面板 */
+    if (!gcLoggedIn()) {
+      syncNotifyEntry(0);
+      gcToast('请先登录后再查看站内消息');
+      return;
+    }
     list.innerHTML = '<div class="gcv-nempty">加载中…</div>';
     var contact = '';
     try { contact = localStorage.getItem('gc_contact') || localStorage.getItem('gc_order_contact') || ''; } catch (e) {}
     notifyApi('?action=list&scope=user' + (contact ? '&contact=' + encodeURIComponent(contact) : '')).then(function (d) {
       var items = (d && (d.items || d.list)) || [];
-      if (!items.length) { list.innerHTML = '<div class="gcv-nempty">暂时没有新消息</div>'; return; }
+      var unread = items.filter(function (x) { return !x.read; }).length;
+      syncNotifyEntry(unread);
+      if (!items.length) {
+        /* 无消息：空态文案 + 立刻收起面板，不留白面板 */
+        list.innerHTML = '<div class="gcv-nempty">暂无新消息</div>';
+        closeNotifyPanel();
+        gcToast('暂无新消息');
+        return;
+      }
       list.innerHTML = items.slice(0, 30).map(function (x) {
         return '<div class="gcv-nitem"><div class="nt">' + esc(x.title || x.type || '通知')
           + '<span>' + esc(fmtTime(x.at || x.createdAt)) + '</span></div>' + esc(x.text || x.message || '') + '</div>';
       }).join('');
-      var unread = items.filter(function (x) { return !x.read; }).length;
-      var bell = document.getElementById('gcNotifyBell');
-      if (bell) bell.classList.toggle('has', unread > 0);
     }).catch(function () {
-      list.innerHTML = '<div class="gcv-nempty">通知加载失败</div>';
+      list.innerHTML = '<div class="gcv-nempty">通知加载失败，请稍后重试</div>';
     });
   }
 
   function pollNotify() {
     if (!document.getElementById('gcNotifyBell')) return;
+    /* 未登录：入口与面板都不展示，且不发起请求 */
+    if (!gcLoggedIn()) { syncNotifyEntry(0); return; }
     var contact = '';
     try { contact = localStorage.getItem('gc_contact') || localStorage.getItem('gc_order_contact') || ''; } catch (e) {}
     notifyApi('?action=list&scope=user' + (contact ? '&contact=' + encodeURIComponent(contact) : '')).then(function (d) {
       var items = (d && (d.items || d.list)) || [];
       var unread = items.filter(function (x) { return !x.read; }).length;
-      var bell = document.getElementById('gcNotifyBell');
-      if (bell) bell.classList.toggle('has', unread > 0);
+      syncNotifyEntry(unread);
       var panel = document.getElementById('gcNotifyPanel');
       if (panel && panel.classList.contains('on')) {
         /* 面板打开时刷新内容 */
@@ -696,6 +780,17 @@ var lastSavedLen = 0;
     setTimeout(pendingBar, 2500);
   }
 
+  /* v4.1：文字入口统一打开逻辑，未登录或没有 v4 通知中心时降级到旧面板 */
+  function openNotifyEntry() {
+    if (!gcLoggedIn()) { gcToast('请先登录后再查看站内消息'); return; }
+    if (window.GCNotifyCenter && typeof window.GCNotifyCenter.open === 'function') {
+      try { window.GCNotifyCenter.open(); return; } catch (e) {}
+    }
+    var b = document.getElementById('gcNotifyBell');
+    if (b) { b.click(); return; }
+    gcToast('通知模块未就绪，请刷新后重试');
+  }
+
   /* v3.5.1：把「AI 对话记录」「消息通知」做成低调文字入口，替换原悬浮圆钮 */
   function injectEntryLinks() {
     if (document.getElementById('gcEntryStyle')) return;
@@ -717,8 +812,11 @@ var lastSavedLen = 0;
         b1.id = 'gcEntryNotify';
         b1.className = 'gc-entry';
         b1.style.marginLeft = 'auto';
+        b1.style.display = 'none';          /* 默认隐藏：未登录或无未读消息都不展示 */
+        b1.setAttribute('aria-hidden', 'true');
+        b1.title = '消息通知';
         b1.innerHTML = '<b>消息通知</b>';
-        b1.onclick = function () { try { window.GCNotify.open(); } catch (e) {} };
+        b1.onclick = function (e) { e.stopPropagation(); openNotifyEntry(); };
         head.appendChild(b1);
       }
       var ai = document.getElementById('aiChatMessages');
@@ -737,7 +835,8 @@ var lastSavedLen = 0;
   }
 
   window.GCChatDock = { open: openDock, close: closeDock, refresh: loadList, save: autoSave };
-  window.GCNotify = { open: function () { var b = document.getElementById('gcNotifyBell'); if (b) b.click(); }, reload: loadNotify };
+  /* 已被 v4 通知中心接管时不再覆盖，避免旧实现顶掉新交互 */
+  if (!window.GCNotify) window.GCNotify = { open: openNotifyEntry, reload: loadNotify };
   window.GCAd = { show: showOpenAd };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

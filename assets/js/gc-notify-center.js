@@ -99,10 +99,10 @@
       + '#gcNotifyWrap{position:fixed;inset:0;z-index:2147482500;display:none;background:rgba(15,23,42,.5);'
       + '-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}'
       + '#gcNotifyWrap.on{display:block}'
-      + '#gcNotifyPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 28px));'
+      + '#gcNotifyCenterPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 28px));'
       + 'max-height:min(76vh,720px);display:flex;flex-direction:column;background:#fff;color:#0f172a;border-radius:16px;'
       + 'box-shadow:0 24px 60px rgba(2,6,23,.34);overflow:hidden;font-size:14px}'
-      + '@media (prefers-color-scheme:dark){#gcNotifyPanel{background:#111827;color:#e5e7eb}}'
+      + '@media (prefers-color-scheme:dark){#gcNotifyCenterPanel{background:#111827;color:#e5e7eb}}'
       + '#gcNotifyHead{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid rgba(148,163,184,.28)}'
       + '#gcNotifyHead b{font-size:15px}'
       + '#gcNotifyHead .gcn-sub{font-size:12px;opacity:.66;margin-left:auto}'
@@ -202,7 +202,25 @@
     bindClaimButtons();
   }
 
+  /* v4.1：登录态判定（本地令牌优先，其次服务端 identity） */
+  function loggedIn() {
+    if (token()) return true;
+    return !!(state.identity && state.identity.loggedIn);
+  }
+
+  /* v4.1：入口可见性 —— 未登录隐藏、无未读隐藏，杜绝空白入口 */
+  function syncEntry() {
+    if (!els.btn) return;
+    var show = loggedIn() && state.unread > 0;
+    els.btn.style.display = show ? '' : 'none';
+    els.btn.setAttribute('aria-hidden', show ? 'false' : 'true');
+    if (show) els.btn.removeAttribute('tabindex');
+    else els.btn.setAttribute('tabindex', '-1');
+    if (!show && state.open) closePanel();
+  }
+
   function updateBadge() {
+    syncEntry();
     if (!els.dot) return;
     els.dot.textContent = state.unread > 99 ? '99+' : String(state.unread);
     if (state.unread > 0) els.dot.classList.add('on'); else els.dot.classList.remove('on');
@@ -250,6 +268,14 @@
   }
 
   function load(silent) {
+    if (!loggedIn()) {
+      /* v4.1：未登录不请求、不渲染入口 */
+      state.items = [];
+      state.unread = 0;
+      if (state.open) closePanel();
+      updateBadge();
+      return Promise.resolve();
+    }
     if (state.loading) return Promise.resolve();
     state.loading = true;
     var qs = '?action=list&scope=user';
@@ -263,7 +289,11 @@
         state.unread = Number(d.unread || 0);
         state.identity = d.identity || {};
         updateBadge();
-        if (state.open) render();
+        if (state.open) {
+          /* v4.1：无消息时不留空白面板 */
+          if (!state.unread && !state.items.length) closePanel();
+          else render();
+        }
         if (!prev && state.unread > 0 && !silent && state.open) render();
       }
       state.loading = false;
@@ -288,6 +318,9 @@
 
   function openPanel() {
     if (!els.wrap) return;
+    /* v4.1：未登录不打开、无消息不打开空白面板 */
+    if (!loggedIn()) { toast('请先登录后再查看站内消息'); return; }
+    if (!state.items.length && !state.loading) { toast('暂无新消息'); load(); return; }
     state.open = true;
     els.wrap.classList.add('on');
     document.documentElement.style.overflow = 'hidden';
@@ -315,13 +348,14 @@
       + '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/>'
       + '<path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>'
       + '<span id="gcNotifyDot"></span>';
+    btn.style.display = 'none';   /* v4.1：登录且有未读前不展示入口 */
     document.body.appendChild(btn);
     els.btn = btn;
     els.dot = btn.querySelector('#gcNotifyDot');
 
     var wrap = document.createElement('div');
     wrap.id = 'gcNotifyWrap';
-    wrap.innerHTML = '<div id="gcNotifyPanel" role="dialog" aria-modal="true" aria-label="站内消息通知">'
+    wrap.innerHTML = '<div id="gcNotifyCenterPanel" role="dialog" aria-modal="true" aria-label="站内消息通知">'
       + '<div id="gcNotifyHead"><b>消息提醒</b><span class="gcn-sub" id="gcNotifySub"></span>'
       + '<button class="gcn-x" type="button" id="gcNotifyClose" aria-label="关闭">×</button></div>'
       + '<div id="gcNotifyBody"></div>'
@@ -358,7 +392,17 @@
     load(true);
     setInterval(function () { if (!document.hidden) load(true); }, POLL_MS);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) load(true); });
+    /* v4.1：登录/退出后立即刷新入口可见性 */
+    window.addEventListener('storage', function (e) { if (e.key === TOKEN_KEY) load(true); });
   }
+
+  /* v4.1：对外暴露统一入口，供旧脚本/其他页面判定入口是否可见 */
+  window.GCNotifyCenter = {
+    open: openPanel,
+    close: closePanel,
+    reload: function () { return load(true); },
+    isVisible: function () { return !!(els.btn && els.btn.style.display !== 'none' && loggedIn() && state.unread > 0); }
+  };
 
   /* 兼容旧入口：把 gc-v35.js 的 GCNotify 接管为统一实现 */
   window.GCNotify = {
