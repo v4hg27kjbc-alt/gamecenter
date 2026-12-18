@@ -120,6 +120,7 @@
   <script src="/assets/gc-ctrl.js" data-gc-part="ctrl"></script>
 <link rel="stylesheet" href="/assets/css/gc-theme-unified.css">
 <link rel="stylesheet" href="/assets/css/gc-color-tokens.css">
+<link rel="stylesheet" href="/assets/css/mcp-banner.css">
 <script src="/assets/js/gc-theme-unified.js"></script>
 <link rel="stylesheet" href="/assets/css/gc-lang-switch.css">
 <script src="/assets/js/gc-lang-dict.js"></script>
@@ -360,6 +361,9 @@
   <span id="toastMsg">体验全面升级</span>
   <button class="toast-close" onclick="dismissToast()">&times;</button>
 </div>
+
+<!-- MCP 接入上线横幅：文案/开关由 /api/banners（KV site:banners:v1）驱动，见 assets/js/mcp-banner.js -->
+<div class="mcp-bar" id="mcpLaunchBanner" role="region" aria-label="MCP 接入上线公告" hidden></div>
 
 <div class="app-container">
   <div class="sky-window" id="skyWindow" data-sky="night">
@@ -1002,6 +1006,7 @@
 </div>
 
 <script src="/assets/js/i18n.js"></script>
+<script src="/assets/js/mcp-banner.js" defer></script>
 
 <script src="/assets/js/app-main.js"></script>
 

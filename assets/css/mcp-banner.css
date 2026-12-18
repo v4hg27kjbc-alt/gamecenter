@@ -1,0 +1,190 @@
+/* =====================================================================
+   GC · MCP 接入上线横幅（顶部通栏）
+   ---------------------------------------------------------------------
+   依赖：assets/css/gc-color-tokens.css（颜色真源，必须在其之后引入）
+   定位：文档流内的静态条，不 fixed、不 sticky，绝不遮挡导航与公告 toast
+   结构：由 /assets/js/mcp-banner.js 渲染进 #mcpLaunchBanner
+   ===================================================================== */
+
+.mcp-bar {
+  position: relative;
+  z-index: 2;
+  margin: var(--space-16, 16px) auto var(--space-8, 8px);
+  max-width: 1340px;
+  padding: 0 var(--space-20, 20px);
+  box-sizing: border-box;
+}
+
+.mcp-bar[hidden] { display: none !important; }
+
+.mcp-bar .mcp-bar-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12, 12px);
+  padding: var(--space-10, 10px) var(--space-14, 14px);
+  border-radius: var(--radius-14, 14px);
+  border: 1px solid var(--accent-border, rgba(79, 195, 247, .35));
+  background: linear-gradient(135deg, var(--accent-bg, rgba(79,195,247,.12)), var(--primary-bg, rgba(66,165,245,.18)));
+  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, .2));
+  backdrop-filter: var(--glass-blur, blur(10px));
+  -webkit-backdrop-filter: var(--glass-blur, blur(10px));
+  color: var(--text, #e0e0e0);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.mcp-bar .mcp-bar-flag {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: var(--radius-7, 7px);
+  background: var(--accent, #4fc3f7);
+  color: #06222e;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+
+.mcp-bar .mcp-bar-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mcp-bar .mcp-bar-text b {
+  color: var(--text-heading, #f0f0f0);
+  font-weight: 650;
+  font-size: 13.5px;
+}
+
+.mcp-bar .mcp-bar-text span {
+  color: var(--text-dim, #9e9e9e);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.mcp-bar .mcp-bar-text code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: var(--radius-4, 4px);
+  background: var(--glass-bg, rgba(255, 255, 255, .07));
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, .13));
+  color: var(--text, #e0e0e0);
+}
+
+.mcp-bar .mcp-bar-acts {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8, 8px);
+}
+
+.mcp-bar .mcp-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 var(--space-14, 14px);
+  border-radius: var(--radius-10, 10px);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform .15s ease, opacity .15s ease, background .15s ease, border-color .15s ease;
+}
+
+.mcp-bar .mcp-bar-btn:hover { transform: translateY(-1px); }
+.mcp-bar .mcp-bar-btn:active { transform: translateY(0); }
+
+.mcp-bar .mcp-bar-btn.primary {
+  border: 1px solid transparent;
+  background: var(--primary, #42a5f5);
+  color: #04202e;
+}
+
+.mcp-bar .mcp-bar-btn.primary:hover { opacity: .92; }
+
+.mcp-bar .mcp-bar-btn.ghost {
+  border: 1px solid var(--accent-border, rgba(79, 195, 247, .35));
+  background: var(--glass-bg, rgba(255, 255, 255, .07));
+  color: var(--text, #e0e0e0);
+}
+
+.mcp-bar .mcp-bar-btn.ghost:hover { border-color: var(--glass-border-hover, rgba(255,255,255,.28)); }
+
+.mcp-bar .mcp-bar-btn.is-copied {
+  border-color: var(--accent-border, rgba(79, 195, 247, .35));
+  background: var(--accent-bg, rgba(79, 195, 247, .12));
+  color: var(--accent, #4fc3f7);
+}
+
+.mcp-bar .mcp-bar-close {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, .13));
+  background: transparent;
+  color: var(--text-dim, #9e9e9e);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease;
+}
+
+.mcp-bar .mcp-bar-close:hover {
+  color: var(--text-heading, #f0f0f0);
+  border-color: var(--glass-border-hover, rgba(255,255,255,.28));
+}
+
+/* ---------- 浅色方案：令牌层已给出，仅补边界以防低对比 ---------- */
+html[data-gc-scheme="light"] .mcp-bar .mcp-bar-inner {
+  background: linear-gradient(135deg, rgba(14, 116, 175, .10), rgba(30, 100, 200, .14));
+  border-color: rgba(14, 116, 175, .28);
+}
+
+html[data-gc-scheme="light"] .mcp-bar .mcp-bar-btn.primary {
+  background: #1d6fd0;
+  color: #ffffff;
+}
+
+/* ---------- 窄屏（手机）：纵向堆叠，按钮整行可点 ---------- */
+@media (max-width: 720px) {
+  .mcp-bar {
+    padding: 0 var(--space-12, 12px);
+    margin: var(--space-12, 12px) auto var(--space-4, 4px);
+  }
+
+  .mcp-bar .mcp-bar-inner {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding: var(--space-10, 10px) var(--space-12, 12px);
+    gap: var(--space-8, 8px);
+  }
+
+  .mcp-bar .mcp-bar-text { flex: 1 1 100%; }
+  .mcp-bar .mcp-bar-text b { font-size: 13px; }
+
+  .mcp-bar .mcp-bar-acts {
+    flex: 1 1 100%;
+    order: 3;
+  }
+
+  .mcp-bar .mcp-bar-btn {
+    flex: 1 1 0;
+    min-height: 34px;
+    padding: 0 var(--space-8, 8px);
+  }
+
+  .mcp-bar .mcp-bar-close {
+    order: 2;
+    margin-left: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mcp-bar .mcp-bar-btn:hover { transform: none; }
+}

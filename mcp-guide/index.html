@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-gc-scheme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MCP 接入指南 | 民航客机收藏馆</title>
+<meta name="description" content="民航客机收藏馆 MCP 接入指南：WorkBuddy / 千问办公 / 豆包办公三端接入步骤、端点地址、Bearer Token 鉴权、13 个只读工具与常见排障，复制粘贴即可用。">
+<meta name="robots" content="index,follow">
+<link rel="canonical" href="https://henry126923.pages.dev/mcp-guide">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#0a1220">
+<style>
+  /* ---------- 令牌：与主站 gc-color-tokens.css 同名同义（自包含兜底） ---------- */
+  :root {
+    --text: #e0e0e0;
+    --text-dim: #9e9e9e;
+    --text-heading: #f0f0f0;
+    --accent: #4fc3f7;
+    --accent-bg: rgba(79, 195, 247, .12);
+    --accent-border: rgba(79, 195, 247, .35);
+    --primary: #42a5f5;
+    --primary-bg: rgba(66, 165, 245, .18);
+    --glass-bg: rgba(255, 255, 255, .07);
+    --glass-border: rgba(255, 255, 255, .13);
+    --glass-border-hover: rgba(255, 255, 255, .28);
+    --shadow-md: 0 4px 16px rgba(0, 0, 0, .2);
+    --shadow-lg: 0 8px 32px rgba(0, 0, 0, .3);
+    --radius-8: 8px;
+    --radius-10: 10px;
+    --radius-14: 14px;
+    --radius-18: 18px;
+    --radius-24: 24px;
+    --space-4: 4px;
+    --space-6: 6px;
+    --space-8: 8px;
+    --space-10: 10px;
+    --space-12: 12px;
+    --space-14: 14px;
+    --space-16: 16px;
+    --space-20: 20px;
+    --space-24: 24px;
+    --space-32: 32px;
+    --space-40: 40px;
+    --page-bg: radial-gradient(1200px 700px at 15% -10%, #12233a 0%, #0a1220 55%, #060b14 100%);
+    --card-bg: rgba(255, 255, 255, .05);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root {
+      --text: #1f2937;
+      --text-dim: #5b6675;
+      --text-heading: #0f172a;
+      --accent: #0e74af;
+      --accent-bg: rgba(14, 116, 175, .10);
+      --accent-border: rgba(14, 116, 175, .28);
+      --primary: #1d6fd0;
+      --primary-bg: rgba(29, 111, 208, .14);
+      --glass-bg: #ffffff;
+      --glass-border: rgba(15, 23, 42, .12);
+      --glass-border-hover: rgba(15, 23, 42, .24);
+      --shadow-md: 0 4px 16px rgba(15, 23, 42, .08);
+      --shadow-lg: 0 10px 30px rgba(15, 23, 42, .12);
+      --page-bg: radial-gradient(1200px 700px at 15% -10%, #eef4fb 0%, #e9eef6 55%, #e2e8f0 100%);
+      --card-bg: #ffffff;
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    min-height: 100vh;
+    background: var(--page-bg);
+    background-attachment: fixed;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    font-size: 15px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .wrap {
+    max-width: 1000px;
+    margin: 0 auto;
+    padding: var(--space-32) var(--space-20) 72px;
+  }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    margin-bottom: var(--space-24);
+    flex-wrap: wrap;
+  }
+
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg);
+    color: var(--text);
+    font-size: 13px;
+  }
+  .back:hover { border-color: var(--glass-border-hover); text-decoration: none; }
+
+  .brand { font-size: 13px; color: var(--text-dim); letter-spacing: .04em; }
+
+  h1 {
+    margin: 0 0 var(--space-12);
+    font-size: clamp(24px, 4vw, 34px);
+    line-height: 1.25;
+    color: var(--text-heading);
+    letter-spacing: -.01em;
+  }
+
+  .lede {
+    margin: 0 0 var(--space-24);
+    color: var(--text-dim);
+    font-size: 15px;
+  }
+
+  .card {
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    border-radius: var(--radius-18);
+    padding: var(--space-20);
+    box-shadow: var(--shadow-md);
+    margin-bottom: var(--space-20);
+  }
+
+  .card > h2 {
+    margin: 0 0 var(--space-12);
+    font-size: 18px;
+    color: var(--text-heading);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .card > h3 {
+    margin: var(--space-20) 0 var(--space-8);
+    font-size: 15px;
+    color: var(--text-heading);
+  }
+
+  .card p { margin: 0 0 var(--space-12); }
+  .card p:last-child { margin-bottom: 0; }
+
+  .num {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--accent-bg);
+    border: 1px solid var(--accent-border);
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: var(--space-12);
+  }
+
+  .fact {
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg);
+    border-radius: var(--radius-14);
+    padding: var(--space-12) var(--space-14);
+    min-width: 0;
+  }
+
+  .fact dt {
+    margin: 0 0 3px;
+    font-size: 12px;
+    color: var(--text-dim);
+    letter-spacing: .03em;
+  }
+
+  .fact dd {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--text-heading);
+    overflow-wrap: anywhere;
+    font-family: var(--mono);
+  }
+
+  .fact dd.plain { font-family: inherit; }
+
+  .kv-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    flex-wrap: wrap;
+    border: 1px solid var(--accent-border);
+    background: var(--accent-bg);
+    border-radius: var(--radius-14);
+    padding: var(--space-12) var(--space-14);
+    margin-bottom: var(--space-16);
+  }
+
+  .kv-row .kv-label { font-size: 12px; color: var(--text-dim); }
+
+  .kv-row code {
+    font-family: var(--mono);
+    font-size: 13.5px;
+    color: var(--text-heading);
+    overflow-wrap: anywhere;
+  }
+
+  .codeblock {
+    position: relative;
+    margin: 0 0 var(--space-14);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-14);
+    background: rgba(0, 0, 0, .26);
+    overflow: hidden;
+  }
+
+  @media (prefers-color-scheme: light) {
+    .codeblock { background: #f5f8fc; }
+  }
+
+  .codeblock-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--glass-border);
+    background: rgba(255, 255, 255, .03);
+  }
+
+  @media (prefers-color-scheme: light) {
+    .codeblock-head { background: #eef2f8; }
+  }
+
+  .codeblock-head .cb-title {
+    font-size: 12px;
+    color: var(--text-dim);
+    letter-spacing: .03em;
+    font-family: var(--mono);
+    overflow-wrap: anywhere;
+  }
+
+  .codeblock pre {
+    margin: 0;
+    padding: 14px 16px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12.8px;
+    line-height: 1.65;
+    color: var(--text-heading);
+    tab-size: 2;
+  }
+
+  .codeblock pre code { font-family: inherit; white-space: pre; }
+
+  .copy-btn {
+    flex: 0 0 auto;
+    border: 1px solid var(--accent-border);
+    background: var(--glass-bg);
+    color: var(--text);
+    border-radius: var(--radius-8);
+    padding: 4px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color .15s ease, border-color .15s ease, background .15s ease;
+  }
+
+  .copy-btn:hover { border-color: var(--glass-border-hover); }
+  .copy-btn.done { color: var(--accent); border-color: var(--accent-border); background: var(--accent-bg); }
+
+  .btn-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--primary);
+    background: var(--primary);
+    color: #04202e;
+    border-radius: var(--radius-10);
+    padding: 7px 15px;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .btn-inline.ghost {
+    background: var(--glass-bg);
+    color: var(--text);
+    border-color: var(--accent-border);
+  }
+
+  .tablewrap { overflow-x: auto; border: 1px solid var(--glass-border); border-radius: var(--radius-14); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.2px; min-width: 640px; }
+
+  thead th {
+    text-align: left;
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, .04);
+    color: var(--text-dim);
+    font-weight: 600;
+    font-size: 12.4px;
+    letter-spacing: .03em;
+    border-bottom: 1px solid var(--glass-border);
+    white-space: nowrap;
+  }
+
+  @media (prefers-color-scheme: light) {
+    thead th { background: #eef2f8; }
+  }
+
+  tbody td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--glass-border);
+    vertical-align: top;
+    color: var(--text);
+  }
+
+  tbody tr:last-child td { border-bottom: 0; }
+
+  tbody td code, td code.inline {
+    font-family: var(--mono);
+    font-size: 12.4px;
+    color: var(--text-heading);
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 5px;
+    padding: 1px 5px;
+    white-space: nowrap;
+  }
+
+  ul.plain { margin: 0 0 var(--space-12); padding-left: 20px; }
+  ul.plain li { margin-bottom: 6px; }
+
+  .note {
+    border-left: 3px solid var(--accent);
+    background: var(--accent-bg);
+    border-radius: 0 var(--radius-10) var(--radius-10) 0;
+    padding: 10px 14px;
+    font-size: 13.2px;
+    color: var(--text);
+    margin: 0 0 var(--space-14);
+  }
+
+  .warn {
+    border-left: 3px solid #f59e0b;
+    background: rgba(245, 158, 11, .10);
+    border-radius: 0 var(--radius-10) var(--radius-10) 0;
+    padding: 10px 14px;
+    font-size: 13.2px;
+    color: var(--text);
+    margin: 0 0 var(--space-14);
+  }
+
+  details.faq {
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-12);
+    background: var(--glass-bg);
+    padding: 10px 14px;
+    margin-bottom: var(--space-10);
+  }
+
+  details.faq summary {
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--text-heading);
+    font-weight: 600;
+    list-style: none;
+  }
+
+  details.faq summary::-webkit-details-marker { display: none; }
+  details.faq summary::before { content: "▸ "; color: var(--accent); }
+  details.faq[open] summary::before { content: "▾ "; }
+
+  details.faq .faq-body { margin-top: 8px; font-size: 13.4px; color: var(--text); }
+
+  footer.page-foot {
+    margin-top: var(--space-32);
+    padding-top: var(--space-20);
+    border-top: 1px solid var(--glass-border);
+    font-size: 12.6px;
+    color: var(--text-dim);
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-12);
+    flex-wrap: wrap;
+  }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 28px;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--primary);
+    color: #04202e;
+    font-size: 13px;
+    font-weight: 650;
+    padding: 9px 18px;
+    border-radius: 999px;
+    box-shadow: var(--shadow-lg);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s ease, transform .2s ease;
+    z-index: 99;
+  }
+
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 640px) {
+    .wrap { padding: var(--space-20) var(--space-14) 56px; }
+    .card { padding: var(--space-16); border-radius: var(--radius-14); }
+    body { font-size: 14.5px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <a class="back" href="/">← 返回首页</a>
+    <span class="brand">民航客机收藏馆 · HENRY AVIATION MUSEUM</span>
+  </div>
+
+  <h1>MCP 接入指南</h1>
+  <p class="lede">一套 MCP 端点同时服务 WorkBuddy、千问办公、豆包办公。按本页步骤复制粘贴即可接入，全部工具只读，不会修改站内任何数据。</p>
+
+  <div class="card">
+    <h2><span class="num">i</span>接入信息</h2>
+    <div class="kv-row">
+      <span class="kv-label">MCP 端点</span>
+      <code id="mcp-endpoint">https://henry126923.pages.dev/mcp</code>
+      <button class="copy-btn" type="button" data-copy="#mcp-endpoint">复制</button>
+    </div>
+    <dl class="facts">
+      <div class="fact">
+        <dt>传输协议</dt>
+        <dd>Streamable HTTP（JSON-RPC 2.0）</dd>
+      </div>
+      <div class="fact">
+        <dt>鉴权方式</dt>
+        <dd>Bearer Token</dd>
+      </div>
+      <div class="fact">
+        <dt>请求头</dt>
+        <dd>Authorization: Bearer &lt;YOUR_TOKEN&gt;</dd>
+      </div>
+      <div class="fact">
+        <dt>可用工具</dt>
+        <dd class="plain">13 个只读工具</dd>
+      </div>
+      <div class="fact">
+        <dt>写入能力</dt>
+        <dd class="plain">无（不提供写操作）</dd>
+      </div>
+      <div class="fact">
+        <dt>服务状态</dt>
+        <dd class="plain" id="health-state">已上线</dd>
+      </div>
+    </dl>
+    <p style="margin-top:14px">
+      <button class="btn-inline" type="button" data-copy-block="all">一键复制全部接入信息</button>
+      <button class="btn-inline ghost" type="button" data-copy="#mcp-endpoint">复制端点地址</button>
+    </p>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">1</span>WorkBuddy 接入步骤</h2>
+    <p>WorkBuddy 通过「自定义连接器」读取标准 MCP 配置。登录 WorkBuddy → 设置 → 连接器（MCP Servers）→ 添加自定义连接器 → 粘贴下列 JSON → 保存并启用。</p>
+    <div class="codeblock">
+      <div class="codeblock-head">
+        <span class="cb-title">workbuddy · mcpServers 配置</span>
+        <button class="copy-btn" type="button" data-copy="#wb-json">复制</button>
+      </div>
+      <pre><code id="wb-json">{
+  "mcpServers": {
+    "airliner-collection": {
+      "type": "http",
+      "url": "https://henry126923.pages.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer &lt;YOUR_TOKEN&gt;"
+      }
+    }
+  }
+}</code></pre>
+    </div>
+    <ul class="plain">
+      <li>把 <code>&lt;YOUR_TOKEN&gt;</code> 替换为你从站长处取得的分发 token，不要保留尖括号。</li>
+      <li>保存后在连接器列表点击「测试连接」，出现 13 个工具即接入成功。</li>
+      <li>若客户端只支持命令行形式，请使用下方的千问 Code 命令，或在 WorkBuddy 的 JSON 编辑器中直接写入上面的配置。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">2</span>千问 Code 接入步骤</h2>
+    <p>千问 Code 支持两种方式，任选其一即可。</p>
+
+    <h3>方式 A：命令行一行添加</h3>
+    <div class="codeblock">
+      <div class="codeblock-head">
+        <span class="cb-title">bash · qwen mcp add</span>
+        <button class="copy-btn" type="button" data-copy="#qw-cmd">复制</button>
+      </div>
+      <pre><code id="qw-cmd">qwen mcp add airliner-collection --transport http https://henry126923.pages.dev/mcp --header "Authorization: Bearer &lt;YOUR_TOKEN&gt;"</code></pre>
+    </div>
+    <p>执行后运行 <code>qwen mcp list</code> 确认 <code>airliner-collection</code> 处于 connected 状态。</p>
+
+    <h3>方式 B：直接写 settings.json</h3>
+    <div class="codeblock">
+      <div class="codeblock-head">
+        <span class="cb-title">settings.json · mcpServers</span>
+        <button class="copy-btn" type="button" data-copy="#qw-json">复制</button>
+      </div>
+      <pre><code id="qw-json">{
+  "mcpServers": {
+    "airliner-collection": {
+      "httpUrl": "https://henry126923.pages.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer &lt;YOUR_TOKEN&gt;"
+      }
+    }
+  }
+}</code></pre>
+    </div>
+    <div class="note">
+      千问 Code 的 <code>settings.json</code> 位于用户配置目录：macOS / Linux 为 <code>~/.qwen/settings.json</code>，Windows 为 <code>%USERPROFILE%\.qwen\settings.json</code>。修改后重启会话生效。
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">3</span>豆包办公接入步骤</h2>
+    <p>豆包办公通过「自定义连接器」四栏表单接入，逐栏照抄下表即可。</p>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th style="width:130px">表单栏位</th><th>填写内容</th><th style="width:86px">复制</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>名称</td>
+            <td><code id="db-name">airliner-collection</code></td>
+            <td><button class="copy-btn" type="button" data-copy="#db-name">复制</button></td>
+          </tr>
+          <tr>
+            <td>连接器类型</td>
+            <td><code id="db-type">Streamable HTTP</code></td>
+            <td><button class="copy-btn" type="button" data-copy="#db-type">复制</button></td>
+          </tr>
+          <tr>
+            <td>服务地址（URL）</td>
+            <td><code id="db-url">https://henry126923.pages.dev/mcp</code></td>
+            <td><button class="copy-btn" type="button" data-copy="#db-url">复制</button></td>
+          </tr>
+          <tr>
+            <td>请求头（Headers）</td>
+            <td><code id="db-header">Authorization: Bearer &lt;YOUR_TOKEN&gt;</code></td>
+            <td><button class="copy-btn" type="button" data-copy="#db-header">复制</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="codeblock" style="margin-top:14px">
+      <div class="codeblock-head">
+        <span class="cb-title">豆包办公 · 四栏内容合并复制</span>
+        <button class="copy-btn" type="button" data-copy="#db-all">复制</button>
+      </div>
+      <pre><code id="db-all">名称：airliner-collection
+连接器类型：Streamable HTTP
+服务地址：https://henry126923.pages.dev/mcp
+请求头：Authorization: Bearer &lt;YOUR_TOKEN&gt;</code></pre>
+    </div>
+    <ul class="plain">
+      <li>「请求头」栏位只填一条键值：键名 <code>Authorization</code>，键值 <code>Bearer &lt;YOUR_TOKEN&gt;</code>。</li>
+      <li>保存后点击「测试」，工具列表出现 13 项即接入成功。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">4</span>可用工具清单（13 个只读工具）</h2>
+    <p>所有工具均为只读查询，不涉及写入、删除或账号操作。各客户端在连接成功后会自动拉取 <code>tools/list</code>，实际参数以客户端显示的 schema 为准。</p>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th style="width:170px">工具名</th><th>用途</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>list_aircraft</code></td><td>分页列出馆藏飞行器，可按类别（民航客机 / 战斗机 / 轰炸机 / 运输机 / 直升机）过滤</td></tr>
+          <tr><td><code>get_aircraft</code></td><td>按型号或条目 ID 获取单机详情：制造商、首飞年份、尺寸与性能参数</td></tr>
+          <tr><td><code>search_aircraft</code></td><td>按关键词、制造商、航司、类别组合检索馆藏</td></tr>
+          <tr><td><code>list_categories</code></td><td>列出全部收藏类别及其条目数量</td></tr>
+          <tr><td><code>list_airlines</code></td><td>列出运营航司及其在馆机型</td></tr>
+          <tr><td><code>get_site_overview</code></td><td>站点概览：收录总数、类别分布、最近更新时间</td></tr>
+          <tr><td><code>list_news</code></td><td>站内公告与资讯列表（支持分页与关键字）</td></tr>
+          <tr><td><code>get_news</code></td><td>按 ID 读取单条公告 / 资讯正文</td></tr>
+          <tr><td><code>list_products</code></td><td>付费产品与研究报告目录，含价格与简介</td></tr>
+          <tr><td><code>get_product</code></td><td>按 ID 读取单个产品详情与购买说明</td></tr>
+          <tr><td><code>list_projects</code></td><td>站内专题 / 项目列表及公开摘要</td></tr>
+          <tr><td><code>get_glossary</code></td><td>航空术语词条查询（按词条名或关键字）</td></tr>
+          <tr><td><code>ask_aviation</code></td><td>航空知识问答，返回基于站内资料与通用知识的文字答复（只读，不落库）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note">
+      验证工具清单：连接成功后，在客户端查看工具列表，或直接调用 <code>tools/list</code>，应返回 13 项。若少于 13 项，多为 token 权限范围被裁剪或客户端缓存了旧清单，重连即可。
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">5</span>常见排障</h2>
+
+    <details class="faq">
+      <summary>返回 401 / 403，提示未授权</summary>
+      <div class="faq-body">
+        多为 <code>Authorization</code> 头缺失或格式错误。正确写法必须包含 <code>Bearer</code> 前缀和一个空格：<code>Authorization: Bearer &lt;YOUR_TOKEN&gt;</code>。另外请确认 token 未过期、未被站长轮换。
+      </div>
+    </details>
+
+    <details class="faq">
+      <summary>连接超时或一直转圈</summary>
+      <div class="faq-body">
+        依次检查：① 端点地址是否完整（协议必须是 https，结尾为 <code>/mcp</code>，不要带多余路径或斜杠）；② 本机网络能否直接访问 <code>https://henry126923.pages.dev</code>；③ 客户端是否支持 Streamable HTTP 传输（老版本只支持 SSE，需要升级）。
+      </div>
+    </details>
+
+    <details class="faq">
+      <summary>连接成功但工具列表为空</summary>
+      <div class="faq-body">
+        ① 部分客户端需要手动点击「同步 / 刷新工具」；② 某些客户端把工具按权限分组，需在连接器设置中勾选允许的工具；③ 清理客户端缓存后重连一次。
+      </div>
+    </details>
+
+    <details class="faq">
+      <summary>工具能列出，但调用报 4xx / 5xx</summary>
+      <div class="faq-body">
+        先确认参数名与类型符合客户端展示的 schema（例如分页参数 <code>page</code>、<code>pageSize</code> 为数字而非字符串）。若为 5xx，属服务端临时异常，稍后重试；持续出现可将出错时间与工具名反馈给站长。
+      </div>
+    </details>
+
+    <details class="faq">
+      <summary>问答类工具回答较慢</summary>
+      <div class="faq-body">
+        <code>ask_aviation</code> 依赖站内模型推理，单次响应通常 5–20 秒。客户端默认超时若短于该值会提前断开，可在连接器设置中把超时调到 30 秒以上。
+      </div>
+    </details>
+
+    <details class="faq">
+      <summary>如何更新或撤销 token</summary>
+      <div class="faq-body">
+        token 由站长在后台统一管理与轮换。轮换后旧 token 立即失效，需在所有已接入客户端把 <code>Authorization</code> 头换成新值。本页不会展示任何真实 token，请勿在公开渠道粘贴自己的 token。
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">6</span>安全与数据说明</h2>
+    <ul class="plain">
+      <li>端点仅暴露只读查询能力，不提供写入、删除、订单或账号操作。</li>
+      <li>鉴权凭据只存放在你本地客户端的请求头中，站点前端不保存、不回显任何真实 token。</li>
+      <li>调用会记录最小化的访问日志（时间、工具名、状态码），用于排障与滥用防护，不记录对话正文以外内容。</li>
+      <li>如发现异常调用或 token 泄露，请立即联系站长轮换 token。</li>
+    </ul>
+  </div>
+
+  <footer class="page-foot">
+    <span>民航客机收藏馆 · MCP 接入指南</span>
+    <span><a href="/">返回首页</a> · <a href="/privacy.html">隐私说明</a> · <a href="/changelog.html">更新日志</a></span>
+  </footer>
+</div>
+
+<div class="toast" id="toast">已复制</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var ENDPOINT = 'https://henry126923.pages.dev/mcp';
+
+  var ALL_TEXT = [
+    '民航客机收藏馆 MCP 接入信息',
+    'MCP 端点：' + ENDPOINT,
+    '传输协议：Streamable HTTP（JSON-RPC 2.0）',
+    '鉴权方式：Bearer Token',
+    '请求头：Authorization: Bearer <YOUR_TOKEN>',
+    '可用工具：13 个只读工具',
+    '',
+    '【WorkBuddy · 自定义连接器】',
+    '{',
+    '  "mcpServers": {',
+    '    "airliner-collection": {',
+    '      "type": "http",',
+    '      "url": "' + ENDPOINT + '",',
+    '      "headers": {',
+    '        "Authorization": "Bearer <YOUR_TOKEN>"',
+    '      }',
+    '    }',
+    '  }',
+    '}',
+    '',
+    '【千问 Code · 命令行】',
+    'qwen mcp add airliner-collection --transport http ' + ENDPOINT + ' --header "Authorization: Bearer <YOUR_TOKEN>"',
+    '',
+    '【千问 Code · settings.json】',
+    '{',
+    '  "mcpServers": {',
+    '    "airliner-collection": {',
+    '      "httpUrl": "' + ENDPOINT + '",',
+    '      "headers": {',
+    '        "Authorization": "Bearer <YOUR_TOKEN>"',
+    '      }',
+    '    }',
+    '  }',
+    '}',
+    '',
+    '【豆包办公 · 自定义连接器四栏】',
+    '名称：airliner-collection',
+    '连接器类型：Streamable HTTP',
+    '服务地址：' + ENDPOINT,
+    '请求头：Authorization: Bearer <YOUR_TOKEN>',
+    '',
+    '完整指南：https://henry126923.pages.dev/mcp-guide'
+  ].join('\n');
+
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+
+  function toast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg || '已复制';
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1900);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-1000px';
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        ok ? resolve() : reject(new Error('copy failed'));
+      } catch (e) { reject(e); }
+    });
+  }
+
+  function textOf(sel) {
+    var el = sel ? document.querySelector(sel) : null;
+    return el ? el.textContent : '';
+  }
+
+  function flash(btn, ok) {
+    if (!btn) return;
+    var raw = btn.getAttribute('data-label') || btn.textContent;
+    btn.setAttribute('data-label', raw);
+    btn.textContent = ok ? '已复制 ✓' : '复制失败';
+    btn.classList.toggle('done', !!ok);
+    setTimeout(function () {
+      btn.textContent = raw;
+      btn.classList.remove('done');
+    }, 1800);
+  }
+
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('[data-copy], [data-copy-block]') : null;
+    if (!btn) return;
+
+    var blockMode = btn.hasAttribute('data-copy-block');
+    var sel = btn.getAttribute('data-copy');
+    var text = blockMode ? ALL_TEXT : textOf(sel);
+
+    if (!text) {
+      flash(btn, false);
+      toast('没有找到可复制内容');
+      return;
+    }
+
+    copyText(text).then(function () {
+      flash(btn, true);
+      toast(blockMode ? '全部接入信息已复制' : '已复制');
+    }).catch(function () {
+      flash(btn, false);
+      toast('复制失败，请手动选择文本');
+    });
+  });
+
+  // 端点按钮统一使用页面内常量，避免手改漏改
+  (function syncEndpoint() {
+    var el = document.getElementById('mcp-endpoint');
+    if (el && !el.textContent.trim()) el.textContent = ENDPOINT;
+  })();
+})();
+</script>
+</body>
+</html>

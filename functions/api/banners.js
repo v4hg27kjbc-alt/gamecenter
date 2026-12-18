@@ -1,5 +1,5 @@
 /**
- * /api/banners —— 后台「横幅管理」接口（横幅分类，共 4 项内置登记）
+ * /api/banners —— 后台「横幅管理」接口（横幅分类，内置登记 21 项，含 2026-12-18 新增的 MCP 接入上线横幅）
  *
  * 数据：KV 绑定 NEWS_KV，键 site:banners:v1；主站 /api/banners 读同一份数据。
  * 内置登记依据主站首开实测（2026-11-27 三次清空站点数据首访取证）：
@@ -37,8 +37,27 @@ const FREQS = ['once-open', 'once-session', 'once-day', 'always'];
 
 export const DEFAULT_IMAGE = "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='200'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230ea5e9'/%3E%3Cstop offset='1' stop-color='%230f766e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='640' height='200' fill='url(%23g)'/%3E%3Ctext x='320' y='112' font-size='28' fill='%23ffffff' font-family='sans-serif' text-anchor='middle'%3E%E6%B0%91%E8%88%AA%E5%AE%A2%E6%9C%BA%E6%94%B6%E8%97%8F%E9%A6%86%3C/text%3E%3C/svg%3E";
 
-/** 内置登记：主站首开实测的全部 4 项横幅 */
+/** 内置登记：主站首开实测的全部 5 项横幅 */
 export const BUILTIN_BANNERS = [
+  {
+    id: 'builtin-mcpbanner',
+    key: 'mcpBanner',
+    name: 'MCP 接入上线横幅',
+    title: '民航客机收藏馆已接入 WorkBuddy / 千问办公 / 豆包办公',
+    sub: 'MCP 端点 https://henry126923.pages.dev/mcp 已上线 · 13 个只读工具，复制即用',
+    href: '/mcp-guide',
+    position: 'top',
+    form: 'strip',
+    slot: 'page-top',
+    freq: 'once-open',
+    enabled: true,
+    order: 15,
+    closable: true,
+    image: '',
+    useDefaultImage: true,
+    note: '2026-12-18 MCP 接入上线公告；关闭后写 localStorage，7 天内不再展示；后台可改文案/链接/开关',
+    source: 'builtin'
+  },
   {
     id: 'builtin-gcmhbar',
     key: 'gcMhBar',
