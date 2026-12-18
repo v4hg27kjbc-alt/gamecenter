@@ -62,7 +62,7 @@ function uaClient(ua) {
   if (/chatgpt|openai/i.test(u)) return 'ChatGPT';
   if (/vscode/i.test(u)) return 'VS Code';
   if (!u) return '未知客户端';
-  return '其他客户端';
+  return u.slice(0, 40);
 }
 
 async function buildMeta(request) {
@@ -811,8 +811,7 @@ export async function onRequest(context) {
     fire({ waitUntil }, logConn(env, {
       method: 'authorize', kind: 'auth_fail', status: 'fail', http_status: 401, error: auth.error,
       client_name: cname, user_agent: meta.ua, country: meta.country, ip_hash: meta.ipHash,
-      token_fp: auth.token_fp || '', token_label: auth.token_fp ? '未授权 token' : '未带 token',
-      session_key: cname + '@' + (meta.ipHash || 'na'),
+      token_fp: auth.token_fp || '', session_key: cname + '@' + (meta.ipHash || 'na'),
     }));
     return j({ jsonrpc: '2.0', id: null, error: { code: -32001, message: auth.error } }, 401, { 'WWW-Authenticate': 'Bearer' });
   }
