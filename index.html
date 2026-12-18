@@ -363,7 +363,20 @@
 </div>
 
 <!-- MCP 接入上线横幅：文案/开关由 /api/banners（KV site:banners:v1）驱动，见 assets/js/mcp-banner.js -->
-<div class="mcp-bar" id="mcpLaunchBanner" role="region" aria-label="MCP 接入上线公告" hidden></div>
+<div class="mcp-bar" id="mcpLaunchBanner" role="region" aria-label="MCP 接入上线公告">
+      <div class="mcp-bar-inner">
+        <span class="mcp-bar-flag">MCP</span>
+        <div class="mcp-bar-text">
+          <b>民航客机收藏馆已接入 WorkBuddy / 千问办公 / 豆包办公</b>
+          <span>MCP 端点 <code>https://henry126923.pages.dev/mcp</code> 已上线 · 15 个只读工具，复制即用</span>
+        </div>
+        <div class="mcp-bar-acts">
+          <a class="mcp-bar-btn primary" href="/mcp-guide">查看接入指南</a>
+          <button type="button" class="mcp-bar-btn ghost" data-mcp-copy>复制接入信息</button>
+        </div>
+        <button type="button" class="mcp-bar-close" data-mcp-close aria-label="关闭横幅（7 天内不再显示）" title="关闭，7 天内不再显示">&times;</button>
+      </div>
+    </div>
 
 <div class="app-container">
   <div class="sky-window" id="skyWindow" data-sky="night">

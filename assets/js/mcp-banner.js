@@ -122,6 +122,39 @@
     return GUIDE;
   }
 
+  function bindCopy(btn) {
+    if (!btn || btn.getAttribute('data-mcp-bound') === '1') return;
+    btn.setAttribute('data-mcp-bound', '1');
+    btn.addEventListener('click', function () {
+      var label = btn.textContent;
+      copyText(COPY_TEXT).then(function () {
+        btn.textContent = '已复制 ✓';
+        btn.classList.add('is-copied');
+      }).catch(function () {
+        btn.textContent = '复制失败，请手动选择';
+      }).then(function () {
+        setTimeout(function () {
+          btn.textContent = label;
+          btn.classList.remove('is-copied');
+        }, 2200);
+      });
+    });
+  }
+
+  // 静态直出的横幅（index.html 内联）在脚本加载前即可见，这里只补交互绑定
+  function bindStatic(host) {
+    bindCopy(host.querySelector('[data-mcp-copy]'));
+    var close = host.querySelector('[data-mcp-close]');
+    if (close && close.getAttribute('data-mcp-bound') !== '1') {
+      close.setAttribute('data-mcp-bound', '1');
+      close.addEventListener('click', function () {
+        markDismissed();
+        host.hidden = true;
+        host.innerHTML = '';
+      });
+    }
+  }
+
   function render(host, item) {
     host.innerHTML = '';
 
@@ -166,20 +199,7 @@
     copyBtn.type = 'button';
     copyBtn.className = 'mcp-bar-btn ghost';
     copyBtn.textContent = item.cta2 || '复制接入信息';
-    copyBtn.addEventListener('click', function () {
-      var label = copyBtn.textContent;
-      copyText(COPY_TEXT).then(function () {
-        copyBtn.textContent = '已复制 ✓';
-        copyBtn.classList.add('is-copied');
-      }).catch(function () {
-        copyBtn.textContent = '复制失败，请手动选择';
-      }).then(function () {
-        setTimeout(function () {
-          copyBtn.textContent = label;
-          copyBtn.classList.remove('is-copied');
-        }, 2200);
-      });
-    });
+    bindCopy(copyBtn);
     acts.appendChild(copyBtn);
 
     inner.appendChild(acts);
@@ -212,25 +232,36 @@
   }
 
   function boot() {
-    if (isDismissed()) return;
-
     var host = ensureHost();
+
+    if (isDismissed()) {
+      host.hidden = true;
+      host.innerHTML = '';
+      return;
+    }
+
+    // 首页横幅已静态直出，首屏立即可见；若页面无静态结构则用内置文案补齐
+    if (host.getAttribute('data-static') === '1' || host.querySelector('.mcp-bar-inner')) {
+      bindStatic(host);
+    } else {
+      render(host, FALLBACK);
+    }
 
     fetch('/api/banners', { headers: { Accept: 'application/json' }, cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (d) {
         var items = (d && d.ok && Array.isArray(d.items)) ? d.items : null;
+        if (!items) return;
         var hit = findItem(items);
         if (hit && hit.enabled === false) {
           host.hidden = true;
           host.innerHTML = '';
           return;
         }
+        if (host.hidden) return;
         render(host, hit || FALLBACK);
       })
-      .catch(function () {
-        render(host, FALLBACK);
-      });
+      .catch(function () {});
   }
 
   if (document.readyState === 'loading') {
