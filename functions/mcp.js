@@ -40,7 +40,39 @@ function parseTokens(env) {
   }
 }
 
-function authenticate(request, env) {
+async function sha16(s) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(s)));
+    return Array.from(new Uint8Array(buf)).slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    let h = 0x811c9dc5;
+    const str = String(s);
+    for (let i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0');
+  }
+}
+
+function uaClient(ua) {
+  const u = String(ua || '');
+  if (/doubao/i.test(u)) return '豆包办公';
+  if (/workbuddy/i.test(u)) return 'WorkBuddy';
+  if (/qwen|qianwen|tongyi/i.test(u)) return '千问办公';
+  if (/cursor/i.test(u)) return 'Cursor';
+  if (/claude/i.test(u)) return 'Claude';
+  if (/chatgpt|openai/i.test(u)) return 'ChatGPT';
+  if (/vscode/i.test(u)) return 'VS Code';
+  if (!u) return '未知客户端';
+  return u.slice(0, 40);
+}
+
+async function buildMeta(request) {
+  const ua = request.headers.get('user-agent') || '';
+  const cf = request.cf || {};
+  const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || '';
+  return { ua, country: cf.country || '', city: cf.city || '', ipHash: ip ? await sha16(ip) : '' };
+}
+
+async function authenticate(request, env) {
   const h = request.headers.get('Authorization') || request.headers.get('authorization') || '';
   if (!h) return { error: '未授权：缺少 Authorization 头，请使用 Bearer Token' };
   if (!/^bearer\s+/i.test(h)) return { error: '未授权：Authorization 格式应为 Bearer <token>' };
@@ -48,9 +80,10 @@ function authenticate(request, env) {
   if (!token) return { error: '未授权：token 为空' };
   const map = parseTokens(env);
   const hit = map[token];
-  if (!hit) return { error: '未授权：token 无效或已吊销' };
+  const fp = await sha16(token);
+  if (!hit) return { error: '未授权：token 无效或已吊销', token_fp: fp };
   const scopes = Array.isArray(hit.scopes) ? hit.scopes.slice() : [];
-  return { user_id: hit.user_id || 'owner', scopes };
+  return { user_id: hit.user_id || 'owner', scopes, token_fp: fp, token_label: hit.note || hit.user_id || 'owner' };
 }
 
 const clampInt = (v, def, min, max) => {
@@ -658,6 +691,21 @@ async function audit(env, toolName, userId, ok, ms) {
   } catch { /* 审计失败不影响主流程 */ }
 }
 
+/* 接入审计：谁联通、用什么配置联通、成功还是失败（不记录 token 明文，只记指纹） */
+async function logConn(env, row) {
+  if (!env || !env.MUSEUM_DB) return;
+  try {
+    await run(env,
+      'INSERT INTO mcp_conn_log (method, kind, status, http_status, error, client_name, client_version, protocol, user_agent, country, ip_hash, token_fp, token_label, user_id, session_key, duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [row.method || '', row.kind || '', row.status || '', row.http_status || 200, (row.error || '').slice(0, 200),
+       (row.client_name || '').slice(0, 60), (row.client_version || '').slice(0, 30), (row.protocol || '').slice(0, 20),
+       (row.user_agent || '').slice(0, 300), (row.country || '').slice(0, 8), row.ip_hash || '',
+       row.token_fp || '', (row.token_label || '').slice(0, 60), row.user_id || '', (row.session_key || '').slice(0, 120), row.duration_ms || 0]);
+  } catch { /* 审计失败不影响主流程 */ }
+}
+
+const fire = (ctx, promise) => { try { ctx && ctx.waitUntil ? ctx.waitUntil(promise) : promise; } catch { /* ignore */ } };
+
 /* ---------------- JSON-RPC 派发 ---------------- */
 async function handleRpc(ctx, msg) {
   const { id, method } = msg;
@@ -666,6 +714,17 @@ async function handleRpc(ctx, msg) {
   if (method === 'initialize') {
     const reqVer = params.protocolVersion;
     const protocolVersion = SUPPORTED_PROTOCOLS.includes(reqVer) ? reqVer : DEFAULT_PROTOCOL;
+    const ci = params.clientInfo || {};
+    const meta = ctx.meta || { ua: '', country: '', ipHash: '' };
+    const cname = String(ci.name || uaClient(meta.ua)).slice(0, 60);
+    if (ctx.meta) ctx.meta.client_name = cname;
+    fire(ctx, logConn(ctx.env, {
+      method: 'initialize', kind: 'connect', status: 'success', http_status: 200,
+      client_name: cname, client_version: ci.version, protocol: protocolVersion,
+      user_agent: meta.ua, country: meta.country, ip_hash: meta.ipHash,
+      token_fp: ctx.auth.token_fp, token_label: ctx.auth.token_label, user_id: ctx.auth.user_id,
+      session_key: cname + '@' + (meta.ipHash || 'na'),
+    }));
     return rpcOk(id, {
       protocolVersion,
       capabilities: { tools: { listChanged: false }, resources: { subscribe: false, listChanged: false }, prompts: { listChanged: false } },
@@ -677,6 +736,7 @@ async function handleRpc(ctx, msg) {
   if (method === 'tools/list') return rpcOk(id, { tools: visibleTools(ctx.auth.scopes) });
 
   if (method === 'tools/call') {
+    const meta = ctx.meta || { ua: '', country: '', ipHash: '' };
     const name = params.name;
     const tool = TOOL_MAP.get(name);
     if (!tool) return rpcErr(id, -32602, `未知工具：${name}`);
@@ -687,13 +747,20 @@ async function handleRpc(ctx, msg) {
       });
     }
     const t0 = Date.now();
+    const base = { method: name, kind: 'call', user_agent: meta.ua, country: meta.country, ip_hash: meta.ipHash,
+      token_fp: ctx.auth.token_fp, token_label: ctx.auth.token_label, user_id: ctx.auth.user_id,
+      client_name: ctx.meta.client_name || uaClient(meta.ua), session_key: (ctx.meta.client_name || uaClient(meta.ua)) + '@' + (meta.ipHash || 'na') };
     try {
       const result = await tool.run(ctx, params.arguments || {});
-      ctx.waitUntil ? ctx.waitUntil(audit(ctx.env, name, ctx.auth.user_id, true, Date.now() - t0)) : await audit(ctx.env, name, ctx.auth.user_id, true, Date.now() - t0);
+      const ms = Date.now() - t0;
+      fire(ctx, audit(ctx.env, name, ctx.auth.user_id, true, ms));
+      fire(ctx, logConn(ctx.env, Object.assign({}, base, { status: 'success', http_status: 200, duration_ms: ms })));
       return rpcOk(id, result);
     } catch (e) {
       const msgText = e && e.message ? e.message : '工具执行失败';
-      ctx.waitUntil ? ctx.waitUntil(audit(ctx.env, name, ctx.auth.user_id, false, Date.now() - t0)) : null;
+      const ms = Date.now() - t0;
+      fire(ctx, audit(ctx.env, name, ctx.auth.user_id, false, ms));
+      fire(ctx, logConn(ctx.env, Object.assign({}, base, { status: 'fail', http_status: 200, error: msgText, duration_ms: ms })));
       return rpcOk(id, { content: [{ type: 'text', text: msgText }], isError: true });
     }
   }
@@ -737,8 +804,15 @@ export async function onRequest(context) {
     return new Response(null, { status: 204, headers: { Allow: 'POST, GET, OPTIONS' } });
   }
 
-  const auth = authenticate(request, env);
+  const auth = await authenticate(request, env);
+  const meta = await buildMeta(request);
   if (auth.error) {
+    const cname = uaClient(meta.ua);
+    fire({ waitUntil }, logConn(env, {
+      method: 'authorize', kind: 'auth_fail', status: 'fail', http_status: 401, error: auth.error,
+      client_name: cname, user_agent: meta.ua, country: meta.country, ip_hash: meta.ipHash,
+      token_fp: auth.token_fp || '', session_key: cname + '@' + (meta.ipHash || 'na'),
+    }));
     return j({ jsonrpc: '2.0', id: null, error: { code: -32001, message: auth.error } }, 401, { 'WWW-Authenticate': 'Bearer' });
   }
   if (!env.MUSEUM_DB) {
@@ -757,7 +831,7 @@ export async function onRequest(context) {
     return j(rpcErr(null, -32700, '解析失败：请求体必须是合法 JSON'), 400);
   }
 
-  const ctx = { env, auth, waitUntil };
+  const ctx = { env, auth, waitUntil, meta: Object.assign({}, meta) };
 
   if (Array.isArray(body)) {
     const out = [];
