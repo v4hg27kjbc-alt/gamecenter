@@ -122,7 +122,18 @@
     return GUIDE;
   }
 
-  function bindCopy(btn) {
+  function trackCopy(where) {
+  try {
+    fetch('/api/mcp-event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({ event: 'copy', where: where || 'banner', item: 'banner-all' })
+    }).catch(function () {});
+  } catch (e) {}
+}
+
+function bindCopy(btn) {
     if (!btn || btn.getAttribute('data-mcp-bound') === '1') return;
     btn.setAttribute('data-mcp-bound', '1');
     btn.addEventListener('click', function () {
@@ -130,6 +141,7 @@
       copyText(COPY_TEXT).then(function () {
         btn.textContent = '已复制 ✓';
         btn.classList.add('is-copied');
+        trackCopy('banner');
       }).catch(function () {
         btn.textContent = '复制失败，请手动选择';
       }).then(function () {
