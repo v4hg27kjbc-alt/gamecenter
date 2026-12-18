@@ -218,9 +218,14 @@
       var code = (err && err.code) || '';
       var msg = err && err.message ? err.message : '未知错误';
       if (code === 'admin_not_configured') {
-        msg = '主站未配置任何管理密码：请在 Cloudflare 环境变量中设置 ADMIN_PASSWORD（并在 KV 中初始化后台账号），或至少设置 ADMIN_TOKEN，再刷新本页。';
+        var miss = (err && err.missing && err.missing.length) ? err.missing.join('、') : 'ADMIN_TOKEN 或 ADMIN_PASSWORD';
+        msg = '人脸管理缺少管理凭据（缺少：' + miss + '）：请在 Cloudflare Pages 项目 → Settings → Environment variables（Production）添加 ADMIN_TOKEN，保存后重新部署；或在「系统设置 → 主站 API 配置」填写令牌；或先登录后台以建立会话。';
       } else if (code === 'unauthorized') {
-        msg = msg + ' 可到「系统设置 → 主站 API 配置」补填 ADMIN_TOKEN，或先退出后重新登录后台建立会话。';
+        msg = '管理凭据无效或已过期' + ((err && err.hint) ? '：' + err.hint : '') + ' 可到「系统设置 → 主站 API 配置」核对 ADMIN_TOKEN，或退出后重新登录后台。';
+      } else if (code === 'KV_UNAVAILABLE') {
+        msg = '人脸存储未就绪' + ((err && err.hint) ? '：' + err.hint : '：请绑定 KV 命名空间后重新部署。');
+      } else if (code === 'not_deployed') {
+        msg = '人脸接口尚未部署（' + ((err && err.url) || '/api/face') + '），请确认 functions/api/face.js 已随本次改动一并部署。';
       }
       setStatus('加载失败：' + msg, true);
       C.toast('人脸列表加载失败：' + msg, 'err');
@@ -380,9 +385,22 @@
     }
   }
 
+  /* 定时轮询：前端扫脸产生的新数据自动反映到管理页，无需手动刷新 */
+  var POLL_MS = 30000;
+  var pollTimer = null;
+  function startPoll() {
+    if (pollTimer) return;
+    pollTimer = setInterval(function () {
+      if (document.hidden) return;
+      if (state.loading) return;
+      load(true);
+    }, POLL_MS);
+  }
+
   function show() {
     bind();
     load(true);
+    startPoll();
   }
 
   window.GcFaceAdmin = {

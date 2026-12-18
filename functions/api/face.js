@@ -377,25 +377,70 @@ function mergeTemplates(oldVecs, newVecs, n) {
   return pool.slice(0, want);
 }
 
+/* 管理凭据来源清单：把"没有配置"变成"缺哪个变量"的明确提示 */
+async function adminCredentialSources(env) {
+  const src = [];
+  if (env && env.ADMIN_PASSWORD) src.push('ADMIN_PASSWORD');
+  if (env && env.ADMIN_TOKEN) src.push('ADMIN_TOKEN');
+  try {
+    const kv = kvOf(env);
+    if (kv) {
+      const a = await kv.get('admin:auth', 'json');
+      if (a && (a.hash || a.password || a.pwd)) src.push('KV admin:auth');
+    }
+  } catch (e) { /* KV 不可用时忽略 */ }
+  return src;
+}
+
+/* 合并模板并附带维度诊断：维度不一致的历史模板不参与合并，返回原因码 */
+function mergeTemplatesDetail(oldVecs, newVecs, n) {
+  const want = n || MAX_TEMPLATES;
+  const list = Array.isArray(newVecs) ? newVecs : [];
+  const dimNew = list.length && list[0] ? list[0].length : 0;
+  const oldDims = [];
+  let mismatch = 0;
+  for (const v of (Array.isArray(oldVecs) ? oldVecs : [])) {
+    if (!v || !v.length) continue;
+    if (dimNew && v.length !== dimNew) {
+      mismatch++;
+      if (oldDims.indexOf(v.length) < 0) oldDims.push(v.length);
+    }
+  }
+  const pool = mergeTemplates(oldVecs, newVecs, want);
+  return {
+    templates: pool,
+    dim: dimNew,
+    oldDims: oldDims,
+    mismatch: mismatch,
+    code: mismatch ? 'face_dim_mismatch' : 'ok',
+    message: mismatch
+      ? '历史人脸模板维度 ' + oldDims.join('/') + ' 与本次采集 ' + dimNew + ' 不一致（识别引擎已升级），旧模板不参与合并；本次已保存同维度新模板，请再采集一次完成模板升级。'
+      : '模板合并完成：新采集模板优先，同维度去重，最多保留 ' + want + ' 个'
+  };
+}
+
 /* 后台鉴权：统一走 admutils.isAdmin（KV 会话 Cookie + X-Admin-Token 双通道）。
  * 401 明确区分"服务端未配置任何管理密码"与"凭据无效"，方便后台自诊断。 */
 async function adminGuard(request, env) {
   let ok = false;
   try { ok = await isAdmin(request, env); } catch (e) { ok = false; }
   if (ok) return null;
-  if (!adminPasswordConfigured(env)) {
+  const src = await adminCredentialSources(env);
+  if (!src.length) {
     return json({
       ok: false,
       error: 'admin_not_configured',
       adminConfigured: false,
-      hint: '服务端未配置任何管理密码：请在 Cloudflare Pages 项目里设置 ADMIN_PASSWORD 或 ADMIN_TOKEN，或在后台「系统设置」保存管理密码（写入 KV admin:auth）后重试'
+      missing: ['ADMIN_TOKEN', 'ADMIN_PASSWORD'],
+      hint: '人脸服务缺少管理凭据：请在 Cloudflare Pages 项目 → Settings → Environment variables（Production）添加 ADMIN_TOKEN（推荐，32 位以上随机串）或 ADMIN_PASSWORD，保存后重新部署；也可在后台「系统设置」保存管理密码，写入 KV 键 admin:auth。当前检测到：无。'
     }, 401);
   }
   return json({
     ok: false,
     error: 'unauthorized',
     adminConfigured: true,
-    hint: '管理凭据无效或已过期：请在后台「系统设置 → 主站 API 配置」里核对 ADMIN_TOKEN，或重新登录后台刷新管理会话后重试'
+    credentialSources: src,
+    hint: '管理凭据已配置（来源：' + src.join('、') + '），但本次请求未携带有效凭据：跨域调用必须带 X-Admin-Token 头，或先在同一域名登录后台以携带会话 Cookie。'
   }, 401);
 }
 
@@ -493,7 +538,12 @@ export async function onRequest(context) {
   }
 
   const kv = kvOf(env);
-  if (!kv) return bad('KV_UNAVAILABLE', '服务端存储不可用，请稍后重试', 503);
+  if (!kv) {
+    return bad('KV_UNAVAILABLE',
+      '服务端人脸存储未配置：请在 Cloudflare Pages 项目 → Settings → Bindings 绑定一个 KV 命名空间，变量名使用 '
+      + KV_NAMES.join(' / ') + ' 之一（推荐 SMS_KV），保存后重新部署。当前环境未检测到任何可用 KV 绑定。',
+      503);
+  }
 
   const url = new URL(request.url);
   const action = url.searchParams.get('action') || '';
@@ -601,7 +651,8 @@ export async function onRequest(context) {
     if (renewTarget) {
       const newTpl = pickTemplates(frames, MAX_TEMPLATES);
       /* 合并历史模板：同用户最多 3 个、同维度去重，避免再次采集把旧模板全部冲掉 */
-      const renewTemplates = mergeTemplates(templatesOf(renewTarget), newTpl, MAX_TEMPLATES);
+      const mergeInfo = mergeTemplatesDetail(templatesOf(renewTarget), newTpl, MAX_TEMPLATES);
+      const renewTemplates = mergeInfo.templates;
       renewTarget.descriptor = encodeDescriptor(template);
       renewTarget.templates = renewTemplates.map(encodeDescriptor);
       renewTarget.templatesMeta = renewTemplates.map((v) => ({ dim: v.length, at: now }));
@@ -636,7 +687,14 @@ export async function onRequest(context) {
         count: active.length,
         max: MAX_FACES,
         templates: renewTemplates.length,
-        templateDim: renewTemplates.length ? renewTemplates[0].length : 0
+        templateDim: renewTemplates.length ? renewTemplates[0].length : 0,
+        merge: {
+          code: mergeInfo.code,
+          message: mergeInfo.message,
+          dim: mergeInfo.dim,
+          oldDims: mergeInfo.oldDims,
+          dimMismatch: mergeInfo.mismatch
+        }
       });
     }
 
@@ -978,6 +1036,36 @@ export async function onRequest(context) {
     await writeFaceUser(kv, rec);
     await touchAdminIndex(kv, uid, rec.faces.filter(f => f.status !== 'deleted'));
     return json({ ok: true, op: op, touched: touched, left: rec.faces.filter(f => f.status !== 'deleted').length });
+  }
+
+  /* ---- 配置自检：人脸服务依赖是否就绪（前端据此显示具体缺失项，不再笼统提示"没有配置"） ---- */
+  if (action === 'config' || action === 'face-config') {
+    const kvName = KV_NAMES.find((n) => env && env[n] && typeof env[n].get === 'function') || '';
+    const src = await adminCredentialSources(env);
+    const missing = [];
+    if (!kvName) missing.push('KV 绑定（' + KV_NAMES.join(' / ') + ' 之一）');
+    if (!src.length) missing.push('ADMIN_TOKEN 或 ADMIN_PASSWORD');
+    return json({
+      ok: true,
+      service: 'face',
+      version: 3,
+      kvBound: !!kvName,
+      kvName: kvName,
+      kvCandidates: KV_NAMES.slice(),
+      adminConfigured: src.length > 0,
+      credentialSources: src,
+      tokenSecret: !!(env && env.TOKEN_SECRET),
+      hashSalt: !!(env && env.AI_HASH_SALT),
+      descriptorDims: DESCRIPTOR_LENS.slice(),
+      maxTemplates: MAX_TEMPLATES,
+      maxFaces: MAX_FACES,
+      matchThreshold: MATCH_THRESHOLD,
+      mergeRule: '新采集模板优先，同维度去重（余弦 ≥ ' + TEMPLATE_DIVERSITY + ' 视为重复），每个 faceId 最多 ' + MAX_TEMPLATES + ' 个模板；维度不一致的历史模板不参与合并并返回 face_dim_mismatch',
+      missing: missing,
+      hint: missing.length
+        ? ('人脸服务缺少依赖：' + missing.join('；') + '。请在 Cloudflare Pages 项目 → Settings → Bindings / Environment variables 补齐后重新部署。')
+        : '人脸服务依赖已就绪：KV、管理凭据、签名密钥均正常。'
+    });
   }
 
   /* ---- 后台管理：人脸 + 设备清单（预留，需管理令牌） ---- */

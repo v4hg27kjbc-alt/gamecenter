@@ -1416,6 +1416,7 @@ td.check-col { width: 34px; text-align: center; }
 }
 .adm-sec-title .adm-sec-sub { font-size: 12px; font-weight: 400; color: #7b8798; }
 </style>
+<link rel="stylesheet" href="/assets/css/gc-color-tokens.css">
 </head>
 <body>
 
@@ -1472,6 +1473,7 @@ td.check-col { width: 34px; text-align: center; }
       <a href="#" class="nav-item" data-page="sites" data-role="owner">站点管理</a>
       <a href="#" class="nav-item" data-page="ops" data-role="owner,admin">运营选题</a>
       <a href="#" class="nav-item" data-page="vault" data-role="owner,admin">密钥保险柜</a>
+      <a href="#" class="nav-item" data-page="tools" data-role="owner,admin">附属小应用</a>
       <a href="#" class="nav-item" data-page="settings" data-role="owner,admin">系统设置</a>
       </div>
     </nav>
@@ -1885,6 +1887,25 @@ td.check-col { width: 34px; text-align: center; }
 
       <!-- 系统设置 -->
       <!-- 用户管理 -->
+      <section id="page-tools" class="page hidden">
+        <div class="toolbar">
+          <div class="toolbar-title">附属小应用</div>
+        </div>
+        <div class="card" style="padding:16px">
+          <p class="hint" style="margin:0 0 12px">以下工具页与主站同域部署，点击直接打开；任一页面返回 404 或空白请截图反馈。</p>
+          <div class="tool-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">
+            <a class="btn" href="/test-face" target="_blank" rel="noopener">扫脸测试 /test-face</a>
+            <a class="btn" href="/test-login" target="_blank" rel="noopener">登录测试 /test-login</a>
+            <a class="btn" href="/test-admin" target="_blank" rel="noopener">管理接口测试 /test-admin</a>
+            <a class="btn" href="/test-sms-sim" target="_blank" rel="noopener">短信验证码模拟 /test-sms-sim</a>
+            <a class="btn" href="/index.html#share" target="_blank" rel="noopener">速传 / 图片互传（首页速传入口）</a>
+            <a class="btn" href="/api/data-saver" target="_blank" rel="noopener">省流统计接口 /api/data-saver</a>
+            <a class="btn" href="/api/config-check" target="_blank" rel="noopener">配置自检 /api/config-check</a>
+            <a class="btn" href="/api/face?action=config" target="_blank" rel="noopener">人脸配置自检 /api/face?action=config</a>
+          </div>
+        </div>
+      </section>
+
       <section id="page-users" class="page hidden">
         <div class="toolbar">
           <div>

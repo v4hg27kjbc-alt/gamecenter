@@ -1,0 +1,182 @@
+/* =====================================================================
+   GC · 唯一颜色令牌层（v1.0）
+   ---------------------------------------------------------------------
+   本文件是"颜色真源"的收敛层，职责只有三件事：
+   ① 收敛重复：--text / --color-text-* / --gc-text-* 三套并行令牌，
+      统一在本文件建立别名关系，值只出现一次（指向 --gc-* 语义层）。
+   ② 补全浅色：html[data-gc-scheme="light"] 此前只覆盖 --gc-*，
+      旧令牌 --text/--body-bg/--card-bg 仍是深色值，导致白底近白字。
+   ③ 保证对比度：正文/标题 ≥4.5:1，辅助文字 ≥3:1，杜绝白底白字。
+
+   引入顺序：必须在 gc-theme-unified.css 之后、base.css 之后。
+   ===================================================================== */
+
+/* ---------- 1. 浅色方案：补齐旧令牌（此前缺失，是"浅色看不清"的根因） ---------- */
+html[data-gc-scheme="light"] {
+  /* 页面与表面 */
+  --body-bg: #e9eef6;
+  --body-bg-fallback: #e9eef6;
+  --card-bg: #ffffff;
+  --card-bg-hover: #f4f7fb;
+  --glass-bg: #ffffff;
+  --glass-bg-solid: #ffffff;
+  --glass-border: #c5d2e2;
+  --glass-border-hover: #889cb4;
+  --glass-shadow: 0 4px 16px rgba(15, 23, 42, .08);
+  --glass-shadow-lg: 0 12px 32px rgba(15, 23, 42, .12);
+
+  /* 文本层级：正文 1f2a37 on ffffff = 14.3:1；辅助 4a5a6e = 7.0:1 */
+  --text: #1f2a37;
+  --text-dim: #4a5a6e;
+  --text-heading: #0f172a;
+
+  /* 强调色（浅底需深色强调，否则 3:1 不达标） */
+  --accent: #3f3fbf;
+  --accent-bg: rgba(63, 63, 191, .10);
+  --accent-glow: rgba(63, 63, 191, .22);
+  --accent-border: rgba(63, 63, 191, .34);
+  --primary: #3f3fbf;
+  --primary-bg: rgba(63, 63, 191, .12);
+  --primary-light: #4b4bd1;
+  --primary-border: rgba(63, 63, 191, .36);
+
+  /* 交互表面 */
+  --btn-ghost: rgba(15, 23, 42, .05);
+  --btn-ghost-hover: rgba(15, 23, 42, .10);
+  --hairline: 1px solid #d3dde9;
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, .08);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, .12);
+
+  /* 徽标/徽章：浅底上的金/银/铜需转深，白字改墨字 */
+  --rank-text: #0a0a0b;
+  --rank-gold-bg: linear-gradient(135deg, #f0d9a0, #c8a44e);
+  --rank-silver-bg: linear-gradient(135deg, #e2e8f0, #a3aebd);
+  --rank-bronze-bg: linear-gradient(135deg, #e3c3a8, #a97a52);
+  --rank-gray-bg: linear-gradient(135deg, #d6dce5, #9aa4b1);
+
+  /* 别名收敛：--color-* 系列指向同一语义源，避免同值多名 */
+  --color-text-primary: var(--text);
+  --color-text-secondary: var(--text-dim);
+  --color-text-title: var(--text-heading);
+  --color-text-on-accent: #ffffff;
+  --color-surface-page: var(--body-bg);
+  --color-surface-solid: var(--card-bg);
+  --color-surface-ghost: var(--btn-ghost);
+  --color-surface-glass: var(--glass-bg);
+  --color-surface-glass-hover: var(--card-bg-hover);
+  --color-border-subtle: var(--glass-border);
+  --color-border-strong: var(--glass-border-hover);
+  --color-brand-primary: var(--accent);
+  --color-brand-tint: var(--accent-bg);
+  --color-brand-border: var(--accent-border);
+  --color-state-success: #047857;
+  --color-state-warning: #9a3412;
+  --color-state-danger: #b91c1c;
+  --color-state-info: #1d4ed8;
+}
+
+/* ---------- 2. 浅色方案的文本兜底（覆盖硬编码浅色字） ---------- */
+html[data-gc-scheme="light"] body { color: var(--text); }
+
+html[data-gc-scheme="light"] :is(h1, h2, h3, h4, h5, h6, .title, .modal-title, .panel-title, th, label, dt) {
+  color: var(--text-heading);
+}
+
+html[data-gc-scheme="light"] :is(p, li, dd, td, .desc, .hint, .tip, .muted, .gc-acct-hint, .gca-hint, .myrec-tip, .rln-hint, .gcf-hint, small) {
+  color: var(--text-dim);
+}
+
+html[data-gc-scheme="light"] a:not(.btn):not([class*="-btn"]):not([class*="button"]) {
+  color: var(--accent);
+}
+
+html[data-gc-scheme="light"] :is(input, textarea, select) {
+  color: var(--text);
+  background-color: #f7f9fc;
+  border-color: var(--glass-border);
+}
+html[data-gc-scheme="light"] :is(input, textarea)::placeholder {
+  color: #5e6f81;
+  opacity: 1;
+}
+
+/* 浅色下"实心白底容器"里的白色文字，一律转墨色（白底白字纠正） */
+html[data-gc-scheme="light"] :is(.card, .panel, .modal-content, .dialog, .gc-card, .gc-acct-card, .list-item, .row, .table-wrap) {
+  color: var(--text);
+}
+html[data-gc-scheme="light"] .gcf-bubble {
+  color: var(--text-heading);
+  background: #ffffff;
+  border-color: var(--glass-border);
+}
+
+/* 浅色下的按钮：主按钮深底白字（对比 8.6:1），次按钮浅底墨字 */
+html[data-gc-scheme="light"] :is(.btn-primary, .gca-btn.gca-primary, .gc-acct-btn-main, .gc-pf-btn.primary) {
+  background: #3f3fbf;
+  color: #ffffff;
+  border-color: #3f3fbf;
+}
+html[data-gc-scheme="light"] :is(.btn-ghost, .gca-btn:not(.gca-primary), .btn:not(.btn-primary)) {
+  color: var(--text);
+  background: var(--btn-ghost);
+  border-color: var(--glass-border);
+}
+
+/* ---------- 3. 墨白主题（theme-ink）：深底白字的层级与白底容器纠正 ---------- */
+body.theme-ink {
+  --text: #ededed;
+  --text-dim: #b9b9b9;
+  --text-heading: #ffffff;
+  --color-text-primary: var(--text);
+  --color-text-secondary: var(--text-dim);
+  --color-text-title: var(--text-heading);
+  --color-text-on-accent: #0a0a0b;
+}
+
+/* 墨白主题里若存在白/浅底容器，文字必须落回墨色，避免白底白字 */
+body.theme-ink :is(.gcf-bubble, .gcf-card, .gcf-hint-box) {
+  color: #14151a;
+}
+body.theme-ink :is(.gcf-bubble, .gcf-card) :is(p, li, small, .desc, .hint) {
+  color: #3f434c;
+}
+
+/* 墨白主题的按钮：主按钮白底墨字，次按钮透明底白字 */
+body.theme-ink :is(.btn-primary, .gca-btn.gca-primary, .gc-acct-btn-main) {
+  background: #ffffff;
+  color: #0a0a0b;
+  border-color: #ffffff;
+}
+body.theme-ink :is(.btn-ghost, .gca-btn:not(.gca-primary)) {
+  background: var(--btn-ghost);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, .28);
+}
+body.theme-ink :is(input, textarea, select) {
+  color: #ffffff;
+  background-color: rgba(255, 255, 255, .07);
+  border-color: rgba(255, 255, 255, .22);
+}
+body.theme-ink :is(input, textarea)::placeholder {
+  color: rgba(255, 255, 255, .68);
+  opacity: 1;
+}
+
+/* ---------- 4. 深色方案回归：确保不被浅色规则污染 ---------- */
+html[data-gc-scheme="dark"] body,
+html:not([data-gc-scheme]) body {
+  color: var(--text);
+}
+html[data-gc-scheme="dark"] :is(h1, h2, h3, h4, h5, h6, th, .modal-title, .panel-title),
+html:not([data-gc-scheme]) :is(h1, h2, h3, h4, h5, h6, th, .modal-title, .panel-title) {
+  color: var(--text-heading);
+}
+html[data-gc-scheme="dark"] :is(input, textarea, select),
+html:not([data-gc-scheme]) :is(input, textarea, select) {
+  color: var(--text);
+}
+html[data-gc-scheme="dark"] :is(input, textarea)::placeholder,
+html:not([data-gc-scheme]) :is(input, textarea)::placeholder {
+  color: rgba(255, 255, 255, .62);
+  opacity: 1;
+}
