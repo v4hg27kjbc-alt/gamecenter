@@ -44,7 +44,7 @@ export const BUILTIN_BANNERS = [
     key: 'mcpBanner',
     name: 'MCP 接入上线横幅',
     title: '民航客机收藏馆已接入 WorkBuddy / 千问办公 / 豆包办公',
-    sub: 'MCP 端点 https://henry126923.pages.dev/mcp 已上线 · 13 个只读工具，复制即用',
+    sub: 'MCP 端点 https://henry126923.pages.dev/mcp 已上线 · 15 个只读工具，复制即用',
     href: '/mcp-guide',
     position: 'top',
     form: 'strip',

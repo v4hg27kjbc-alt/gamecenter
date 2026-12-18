@@ -20,7 +20,7 @@
   var FALLBACK = {
     id: 'builtin-mcpbanner',
     title: '民航客机收藏馆已接入 WorkBuddy / 千问办公 / 豆包办公',
-    sub: 'MCP 端点 ' + ENDPOINT + ' 已上线 · 13 个只读工具，复制即用',
+    sub: 'MCP 端点 ' + ENDPOINT + ' 已上线 · 15 个只读工具，复制即用',
     href: GUIDE,
     enabled: true
   };
@@ -148,7 +148,7 @@
       var code = document.createElement('code');
       code.textContent = ENDPOINT;
       sub.appendChild(code);
-      sub.appendChild(document.createTextNode(' 已上线 · 13 个只读工具，复制即用'));
+      sub.appendChild(document.createTextNode(' 已上线 · 15 个只读工具，复制即用'));
     }
     text.appendChild(sub);
     inner.appendChild(text);

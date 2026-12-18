@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>MCP 接入指南 | 民航客机收藏馆</title>
-<meta name="description" content="民航客机收藏馆 MCP 接入指南：WorkBuddy / 千问办公 / 豆包办公三端接入步骤、端点地址、Bearer Token 鉴权、13 个只读工具与常见排障，复制粘贴即可用。">
+<meta name="description" content="民航客机收藏馆 MCP 接入指南：WorkBuddy / 千问办公 / 豆包办公三端接入步骤、端点地址、Bearer Token 鉴权、15 个只读工具与常见排障，复制粘贴即可用。">
 <meta name="robots" content="index,follow">
 <link rel="canonical" href="https://henry126923.pages.dev/mcp-guide">
 <link rel="icon" href="/favicon.ico" sizes="any">
@@ -465,7 +465,11 @@
       </div>
       <div class="fact">
         <dt>可用工具</dt>
-        <dd class="plain">13 个只读工具</dd>
+        <dd class="plain">15 个只读工具</dd>
+      </div>
+      <div class="fact">
+        <dt>Token 获取</dt>
+        <dd class="plain">登录 <a href="https://henry126923-admincenter.pages.dev" target="_blank" rel="noopener">独立后台</a> → 左侧「MCP 接入」页，一键复制完整 token 与三端配置片段</dd>
       </div>
       <div class="fact">
         <dt>写入能力</dt>
@@ -493,7 +497,7 @@
       <pre><code id="wb-json">{
   "mcpServers": {
     "airliner-collection": {
-      "type": "http",
+      "type": "streamableHttp",
       "url": "https://henry126923.pages.dev/mcp",
       "headers": {
         "Authorization": "Bearer &lt;YOUR_TOKEN&gt;"
@@ -504,7 +508,7 @@
     </div>
     <ul class="plain">
       <li>把 <code>&lt;YOUR_TOKEN&gt;</code> 替换为你从站长处取得的分发 token，不要保留尖括号。</li>
-      <li>保存后在连接器列表点击「测试连接」，出现 13 个工具即接入成功。</li>
+      <li>保存后在连接器列表点击「测试连接」，出现 15 个工具即接入成功。</li>
       <li>若客户端只支持命令行形式，请使用下方的千问 Code 命令，或在 WorkBuddy 的 JSON 编辑器中直接写入上面的配置。</li>
     </ul>
   </div>
@@ -594,33 +598,43 @@
   </div>
 
   <div class="card">
-    <h2><span class="num">4</span>可用工具清单（13 个只读工具）</h2>
-    <p>所有工具均为只读查询，不涉及写入、删除或账号操作。各客户端在连接成功后会自动拉取 <code>tools/list</code>，实际参数以客户端显示的 schema 为准。</p>
+    <h2><span class="num">4</span>可用工具清单（15 个只读工具）</h2>
+    <p>所有工具均为只读查询，不涉及写入、删除或账号操作。各客户端连接成功后会自动拉取 <code>tools/list</code>，实际参数以客户端显示的 schema 为准。</p>
     <div class="tablewrap">
       <table>
         <thead>
-          <tr><th style="width:170px">工具名</th><th>用途</th></tr>
+          <tr><th style="width:250px">工具名</th><th>用途</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>list_aircraft</code></td><td>分页列出馆藏飞行器，可按类别（民航客机 / 战斗机 / 轰炸机 / 运输机 / 直升机）过滤</td></tr>
-          <tr><td><code>get_aircraft</code></td><td>按型号或条目 ID 获取单机详情：制造商、首飞年份、尺寸与性能参数</td></tr>
-          <tr><td><code>search_aircraft</code></td><td>按关键词、制造商、航司、类别组合检索馆藏</td></tr>
-          <tr><td><code>list_categories</code></td><td>列出全部收藏类别及其条目数量</td></tr>
-          <tr><td><code>list_airlines</code></td><td>列出运营航司及其在馆机型</td></tr>
-          <tr><td><code>get_site_overview</code></td><td>站点概览：收录总数、类别分布、最近更新时间</td></tr>
-          <tr><td><code>list_news</code></td><td>站内公告与资讯列表（支持分页与关键字）</td></tr>
-          <tr><td><code>get_news</code></td><td>按 ID 读取单条公告 / 资讯正文</td></tr>
-          <tr><td><code>list_products</code></td><td>付费产品与研究报告目录，含价格与简介</td></tr>
-          <tr><td><code>get_product</code></td><td>按 ID 读取单个产品详情与购买说明</td></tr>
-          <tr><td><code>list_projects</code></td><td>站内专题 / 项目列表及公开摘要</td></tr>
-          <tr><td><code>get_glossary</code></td><td>航空术语词条查询（按词条名或关键字）</td></tr>
-          <tr><td><code>ask_aviation</code></td><td>航空知识问答，返回基于站内资料与通用知识的文字答复（只读，不落库）</td></tr>
+          <tr><td><code>museum_whoami</code></td><td>自检：返回当前连接身份与已授权范围，排障第一步</td></tr>
+          <tr><td><code>museum_list_aircraft</code></td><td>按分类 / 航司 / 国家筛选馆藏机型，支持巡航速度、航程、载客量排序与分页</td></tr>
+          <tr><td><code>museum_get_aircraft</code></td><td>按机型 id（如 a380）取完整档案：参数、研发历史、技术特点、趣闻、运营航司</td></tr>
+          <tr><td><code>museum_search_aircraft</code></td><td>机型 / 制造商 / 关键词模糊检索</td></tr>
+          <tr><td><code>museum_leaderboard</code></td><td>速度 / 航程 / 载客量排行榜（降序）</td></tr>
+          <tr><td><code>museum_random_aircraft</code></td><td>随机返回一架馆藏机型</td></tr>
+          <tr><td><code>museum_list_airlines</code></td><td>航司索引（编码与名称），用于 list_aircraft 的 airline_code 参数</td></tr>
+          <tr><td><code>museum_list_documents</code></td><td>可调阅文档清单（标题、slug、摘要）</td></tr>
+          <tr><td><code>museum_list_announcements</code></td><td>站点公告列表</td></tr>
+          <tr><td><code>museum_get_learning_progress</code></td><td>当前用户学习进度与掌握度</td></tr>
+          <tr><td><code>museum_get_quiz_wrongbook</code></td><td>Quiz 错题本与成绩汇总</td></tr>
+          <tr><td><code>museum_get_achievements</code></td><td>成就解锁进度</td></tr>
+          <tr><td><code>museum_list_favorites</code></td><td>收藏机型列表</td></tr>
+          <tr><td><code>museum_list_orders</code></td><td>订单列表（只读，无任何资金操作）</td></tr>
+          <tr><td><code>museum_get_order</code></td><td>按订单号查详情与明细（只读）</td></tr>
         </tbody>
       </table>
     </div>
     <div class="note">
-      验证工具清单：连接成功后，在客户端查看工具列表，或直接调用 <code>tools/list</code>，应返回 13 项。若少于 13 项，多为 token 权限范围被裁剪或客户端缓存了旧清单，重连即可。
+      验证工具清单：连接成功后调用 <code>tools/list</code>，应返回 15 项。若少于 15 项，多为 token 权限范围被裁剪或客户端缓存了旧清单，重连即可。
     </div>
+    <h3>可读取的 Resources</h3>
+    <p>除工具外，客户端可直接把以下资源挂进上下文，无需调用工具：</p>
+    <ul>
+      <li><code>museum://aircraft/index</code> —— 馆藏机型总索引（含关键参数表）</li>
+      <li><code>museum://aircraft/{id}</code> —— 单机型完整 Markdown 档案</li>
+      <li><code>museum://docs/{slug}</code> —— 文档正文，如 <code>museum://docs/site-intro</code>、<code>museum://docs/mcp-integration</code></li>
+      <li><code>museum://announcements/{id}</code> —— 公告正文</li>
+    </ul>
   </div>
 
   <div class="card">
@@ -699,13 +713,18 @@
     '传输协议：Streamable HTTP（JSON-RPC 2.0）',
     '鉴权方式：Bearer Token',
     '请求头：Authorization: Bearer <YOUR_TOKEN>',
-    '可用工具：13 个只读工具',
+    '可用工具（15 个只读）：museum_whoami / museum_list_aircraft / museum_get_aircraft /',
+    '  museum_search_aircraft / museum_leaderboard / museum_random_aircraft / museum_list_airlines /',
+    '  museum_list_documents / museum_list_announcements / museum_get_learning_progress /',
+    '  museum_get_quiz_wrongbook / museum_get_achievements / museum_list_favorites /',
+    '  museum_list_orders / museum_get_order',
+    '可读资源：museum://aircraft/index、museum://aircraft/{id}、museum://docs/{slug}、museum://announcements/{id}',
     '',
     '【WorkBuddy · 自定义连接器】',
     '{',
     '  "mcpServers": {',
     '    "airliner-collection": {',
-    '      "type": "http",',
+    '      "type": "streamableHttp",',
     '      "url": "' + ENDPOINT + '",',
     '      "headers": {',
     '        "Authorization": "Bearer <YOUR_TOKEN>"',
