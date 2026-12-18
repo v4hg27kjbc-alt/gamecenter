@@ -805,6 +805,26 @@
     }, 1800);
   }
 
+  function track(item) {
+    try {
+      fetch('/api/mcp-event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({ event: 'copy', where: 'guide', item: String(item || '').slice(0, 80) })
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  try {
+    fetch('/api/mcp-event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({ event: 'view', where: 'guide', item: location.pathname })
+    }).catch(function () {});
+  } catch (e) {}
+
   document.addEventListener('click', function (ev) {
     var btn = ev.target.closest ? ev.target.closest('[data-copy], [data-copy-block]') : null;
     if (!btn) return;
@@ -818,6 +838,8 @@
       toast('没有找到可复制内容');
       return;
     }
+
+    track(blockMode ? 'all' : (sel || 'unknown'));
 
     copyText(text).then(function () {
       flash(btn, true);
