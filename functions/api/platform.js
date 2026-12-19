@@ -40,7 +40,7 @@ const PLATFORMS = [
 ];
 const PLATFORM_IDS = PLATFORMS.map((p) => p.id);
 const MCP_ENDPOINT = 'https://henry126923.pages.dev/mcp';
-const CONNECT_PAGE = 'https://henry126923.pages.dev/connect.html';
+const CONNECT_PAGE = 'https://henry126923.pages.dev/connect';
 const PLAT_SCOPES = ['read:public', 'read:private', 'write:private'];
 const U_KEY = (uid) => 'plat:u:' + uid;
 const BIND_KEY = (hash) => 'mcp:bind:' + hash;

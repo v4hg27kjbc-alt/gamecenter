@@ -195,7 +195,7 @@ const toolErr = (msg) => {
 };
 
 /* ---------------- AI 账号连接（绑定）辅助 ---------------- */
-const BIND_CONNECT_PAGE = 'https://henry126923.pages.dev/connect.html';
+const BIND_CONNECT_PAGE = 'https://henry126923.pages.dev/connect';
 const BIND_PLATFORM_NAMES = { doubao: '豆包办公', workbuddy: 'WorkBuddy', qwen: '千问办公', 'ai-agent': 'AI 助理' };
 
 function bindCode() {
