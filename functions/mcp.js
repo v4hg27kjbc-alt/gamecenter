@@ -72,6 +72,25 @@ async function buildMeta(request) {
   return { ua, country: cf.country || '', city: cf.city || '', ipHash: ip ? await sha16(ip) : '' };
 }
 
+async function shaFull(s) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(s)));
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return '';
+  }
+}
+
+/* 账号在「我的 → 设置 → 平台连接」里绑定的通道令牌（KV: plat:tok:<sha256(token)>） */
+function kvPick(env) {
+  const names = ['SMS_KV', 'NEWS_KV', 'AI_RATE_KV'];
+  for (let i = 0; i < names.length; i++) {
+    const kv = env && env[names[i]];
+    if (kv && typeof kv.get === 'function') return kv;
+  }
+  return null;
+}
+
 async function authenticate(request, env) {
   const h = request.headers.get('Authorization') || request.headers.get('authorization') || '';
   if (!h) return { error: '未授权：缺少 Authorization 头，请使用 Bearer Token' };
@@ -81,7 +100,26 @@ async function authenticate(request, env) {
   const map = parseTokens(env);
   const hit = map[token];
   const fp = await sha16(token);
-  if (!hit) return { error: '未授权：token 无效或已吊销', token_fp: fp };
+  if (!hit) {
+    /* 平台通道令牌：登录后在「我的 → 设置」绑定平台时签发，随绑定关系生效/失效 */
+    const kv = kvPick(env);
+    if (kv && /^plt_/.test(token)) {
+      try {
+        const rec = await kv.get('plat:tok:' + (await shaFull(token)), 'json');
+        if (rec && rec.uid && rec.status === 'active') {
+          const scopes = Array.isArray(rec.scopes) ? rec.scopes.slice() : ['read:public', 'read:private'];
+          return {
+            user_id: 'gc:' + rec.uid,
+            scopes: scopes,
+            token_fp: fp,
+            token_label: (rec.platformName || rec.platform || '平台') + ' · ' + rec.uid,
+            via: 'platform-bind'
+          };
+        }
+      } catch (e) {}
+    }
+    return { error: '未授权：token 无效或已吊销', token_fp: fp };
+  }
   const scopes = Array.isArray(hit.scopes) ? hit.scopes.slice() : [];
   return { user_id: hit.user_id || 'owner', scopes, token_fp: fp, token_label: hit.note || hit.user_id || 'owner' };
 }

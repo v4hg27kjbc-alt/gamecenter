@@ -128,6 +128,7 @@
 <link rel="stylesheet" href="/assets/css/gc-face-login.css">
 <script src="/assets/js/gc-face-engine.js?v=2" defer></script>
 <script src="/assets/js/gc-face-login.js?v=2" defer></script>
+<script src="/assets/js/gc-platform-bind.js?v=1" defer></script>
 </head>
 <body class="mat-on" data-version="20261001-v70">
 <link rel="stylesheet" href="/assets/css/logo-intro.css" id="gcLogoIntroStyle">
@@ -277,6 +278,17 @@
       </div>
         </div>
       </details>
+      <div class="gc-pf-sec" id="gcPlatCard">
+        <div class="gc-pf-sec-title">平台连接 <span style="color:#2563eb;font-size:12px;font-weight:600">一个账号只能绑一个平台</span></div>
+        <div id="gcPlatState"></div>
+        <div id="gcPlatPickWrap">
+          <div class="gcplat-list" id="gcPlatList"></div>
+          <div class="gc-pf-actions" style="margin:8px 0 0">
+            <button class="gc-pf-btn primary" id="gcPlatBind" type="button" disabled>先选一个平台</button>
+          </div>
+        </div>
+        <p class="gc-pf-tip" id="gcPlatTip">一个账号只能绑定一个平台；连接后可在该平台里直接调取馆内资源与文档，个人信息仍以民航科技收藏馆的账号资料为准，需要更换平台时先解绑。</p>
+      </div>
       <div class="gc-pf-sec">
         <div class="gc-pf-sec-title">手机号</div>
         <div class="gc-pf-actions" style="margin:0 0 8px">
