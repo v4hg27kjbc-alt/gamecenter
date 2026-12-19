@@ -714,6 +714,7 @@
         ua: navigator.userAgent
       }, true).then(function (r) {
         if (r && r.ok) {
+          if (r.dKey) lset(K_DKEY, r.dKey);
           playBlurTransition(stage, function () {
             playScanSuccess(stage, function () {});
           });
@@ -1000,6 +1001,7 @@
           ua: navigator.userAgent
         }, true).then(function (r) {
           if (r && r.ok) {
+            if (r.dKey) lset(K_DKEY, r.dKey);
             stopWatch();
             bubble.textContent = '已记住这张脸';
             try { stage.setAttribute('data-dir', 'done'); } catch (e) {}

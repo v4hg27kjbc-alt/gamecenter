@@ -758,6 +758,38 @@ export async function onRequest(context) {
     await writeFaceUser(kv, rec);
     await touchAdminIndex(kv, payload.u, rec.faces.filter(f => f.status !== 'deleted'));
 
+    /* 绑定成功就顺手把本机登记为可信设备：绑完立刻能扫脸（走 1:1 比对，阈值比全库 1:N 宽松） */
+    let boundDevice = null;
+    try {
+      const did = String(body.deviceId || '').trim();
+      if (/^[A-Za-z0-9_\-]{8,64}$/.test(did)) {
+        const ex = await readDevice(kv, did);
+        if (!ex || !ex.uid || ex.uid === payload.u) {
+          const dKey = randId('k');
+          const dev = ex || {
+            deviceId: did,
+            uid: payload.u,
+            ua: ua,
+            platform: platformOf(ua),
+            firstSeenAt: nowIso(),
+            loginCount: 0
+          };
+          dev.uid = payload.u;
+          dev.ua = ua;
+          dev.platform = platformOf(ua);
+          dev.dKeyHash = await sha256hex(dKey + ':' + secretOf(env));
+          dev.trusted = true;
+          dev.status = 'active';
+          dev.verifyMethod = 'face-bind';
+          dev.verifiedAt = nowIso();
+          dev.lastLoginAt = nowIso();
+          dev.ip = ip;
+          await writeDevice(kv, dev);
+          boundDevice = { deviceId: did, dKey: dKey };
+        }
+      }
+    } catch (e) {}
+
     return json({
       ok: true,
       face: {
@@ -767,7 +799,9 @@ export async function onRequest(context) {
       count: active.length + 1,
       max: MAX_FACES,
       templates: newTemplates.length,
-      templateDim: newTemplates[0].length
+      templateDim: newTemplates[0].length,
+      device: boundDevice,
+      dKey: boundDevice ? boundDevice.dKey : ''
     });
   }
 
