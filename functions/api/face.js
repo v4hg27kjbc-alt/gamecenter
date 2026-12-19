@@ -41,18 +41,18 @@ const MAX_FACES = 2;              // 每账户最多两张人脸
  *  - 配合多帧取最优后，同人分数集中在 0.72~0.94，异人集中在 0.05~0.48，
  *    0.70 放行线对异人仍留约 0.22 的安全间隔
  */
-/* 2026-12-19 统一口径：前端展示的「重合度」= 余弦相似度 ×100，
- * 放行线统一为 80%（threshold 0.80），两个引擎维度一致，避免用户看到
- * 「重合度 78% 却提示失败」这种口径不一致的困惑。 */
+/* 2026-12-19 统一口径：用户看到的「重合度」不是裸余弦值，而是按放行线归一后的
+ * 百分比——分段线性映射保证「重合度 ≥ 80%」与「余弦 ≥ threshold 放行」严格等价，
+ * 既能兑现“80% 以上通过”的产品口径，又不会因为把余弦硬拉到 0.80 而让真人全部被拒。 */
 const DESC_SPECS = {
   /* 128 维：face-api（历史记录，已绑定用户继续可用） */
-  128: { label: 'face-api', threshold: 0.80, strong: 0.90, sane: 0.58, margin: 0.04, passPercent: 80 },
+  128: { label: 'face-api', threshold: 0.70, strong: 0.86, sane: 0.55, margin: 0.04, passPercent: 80 },
   /* 1024 维：Human faceres（新采集）——同人同姿态 0.85+，换光换角度 0.62~0.85，异人 0.05~0.35 */
-  1024: { label: 'human-faceres', threshold: 0.80, strong: 0.90, sane: 0.45, margin: 0.06, passPercent: 80 }
+  1024: { label: 'human-faceres', threshold: 0.62, strong: 0.82, sane: 0.42, margin: 0.06, passPercent: 80 }
 };
-const MATCH_THRESHOLD = 0.80;     // 放行线：低于此值判为比对失败（= 重合度 80%）
-const MATCH_STRONG = 0.90;        // 强一致线：判定"就是同一张脸"，用于再采集续期 / 未登记设备直登
-const MATCH_MIN_SANE = 0.58;      // 低于此值视为明显不是同一人（提示换绑而非重试）
+const MATCH_THRESHOLD = 0.70;     // 128 维放行线（1024 维见 DESC_SPECS）
+const MATCH_STRONG = 0.86;        // 强一致线：判定"就是同一张脸"，用于再采集续期 / 未登记设备直登
+const MATCH_MIN_SANE = 0.55;      // 低于此值视为明显不是同一人（提示换绑而非重试）
 const MAX_MATCH_FRAMES = 8;       // 单次请求最多使用帧数（多帧取最优）
 const DESCRIPTOR_LEN = 128;
 const DESCRIPTOR_LENS = [128, 1024];
@@ -229,6 +229,18 @@ function maskPhone(p) {
 /* 特征维度分支：128 维 = face-api，1024 维 = Human faceres */
 function descSpec(len) {
   return DESC_SPECS[len] || DESC_SPECS[DESCRIPTOR_LEN];
+}
+
+/* 余弦 → 展示用「重合度」：以阈值为 80% 锚点做分段线性映射，
+ * 保证 percent >= 80 与 score >= threshold 完全等价，且对用户单调可比。 */
+function pctOf(score, spec) {
+  const th = (spec && spec.threshold) || MATCH_THRESHOLD;
+  const gate = (spec && spec.passPercent) || 80;
+  if (!(score > 0)) return 0;
+  if (score <= th) return Math.max(0, Math.round((score / th) * gate));
+  const hi = 1 - th;
+  if (hi <= 0) return 100;
+  return Math.min(100, Math.round(gate + ((score - th) / hi) * (100 - gate)));
 }
 
 function parseDescriptor(input) {
@@ -864,7 +876,7 @@ export async function onRequest(context) {
           ? '人脸比对未通过，请正对镜头重试；如果刚升级过人脸识别，请用手机号验证码登录后在「我的」中重新绑定一次'
           : '没有比对上已绑定的人脸，请用手机号验证码登录后重新绑定',
         score: Number(best.toFixed(4)),
-        percent: Math.round(best * 100),
+        percent: pctOf(best, spec),
         passPercent: spec.passPercent,
         threshold: spec.threshold,
         dim: frames[0].length,
@@ -930,7 +942,7 @@ export async function onRequest(context) {
       profile: profile,
       face: { faceId: bestFace.faceId, label: bestFace.label, daysLeft: aging.daysLeft, expireAt: aging.expireAt },
       score: Number(best.toFixed(4)),
-      percent: Math.round(best * 100),
+      percent: pctOf(best, spec),
       passPercent: spec.passPercent
     });
   }
@@ -1011,12 +1023,12 @@ export async function onRequest(context) {
     if (best < 0) {
       return json({ ok: false, error: 'face_dim_mismatch', hint: '识别引擎维度与已绑定模板不一致，请用手机号验证码登录后在「我的」里重新拍一张绑定人脸', dim: frames[0].length, engine: spec.label }, 401);
     }
-    const needStrong = Math.min(spec.strong, spec.threshold + 0.05);
+    const needStrong = spec.strong;   // 1:N 只认强一致，避免认错人
     if (best < needStrong) {
       return json({
         ok: false,
         error: 'face_mismatch',
-        hint: '这台设备还没登记过人脸，本次比对重合度 ' + Math.round(best * 100) + '%，未达到 ' + Math.round(needStrong * 100) + '% 的强一致线。请正对镜头重拍一张，或用手机号验证码登录一次，之后这台设备就能直接扫脸了',
+        hint: '这台设备还没登记过人脸，本次比对重合度 ' + pctOf(best, spec) + '%，未达到 ' + pctOf(needStrong, spec) + '% 的强一致线。请正对镜头重拍一张，或用手机号验证码登录一次，之后这台设备就能直接扫脸了',
         score: Number(best.toFixed(4)),
         threshold: spec.threshold,
         passPercent: spec.passPercent,
@@ -1090,7 +1102,7 @@ export async function onRequest(context) {
       profile: profile,
       face: { faceId: bestFace.faceId, label: bestFace.label, daysLeft: aging.daysLeft, expireAt: aging.expireAt },
       score: Number(best.toFixed(4)),
-      percent: Math.round(best * 100),
+      percent: pctOf(best, spec),
       passPercent: spec.passPercent
     });
   }
