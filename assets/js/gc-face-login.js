@@ -1735,7 +1735,13 @@
           });
         }
 
-        return loadRef().then(function (rf) { return runShoot(rf.dim || 0, 0); });
+        /* 已登记设备取模板维度；未登记设备问后台库里模板是几维，首拍就用对引擎 */
+        return loadRef().then(function (rf) {
+          if (rf && rf.dim) return rf.dim;
+          return api('engine-hint', {}).then(function (h) {
+            return (h && h.ok && h.dims && h.dims.length) ? h.dims[0] : 0;
+          }).catch(function () { return 0; });
+        }).then(function (dim0) { return runShoot(dim0, 0); });
       }).then(function (r) {
         var pct = (r && typeof r.percent === 'number')
           ? r.percent

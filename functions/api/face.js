@@ -994,6 +994,45 @@ export async function onRequest(context) {
   }
 
   /* ---- 未登记设备刷脸直登：1:N 匹配，只认强一致（默认 90%）且明显领先的账号 ---- */
+  /* 引擎维度提示：告诉前端库里模板是几维，首拍就用对引擎，免得拍两次。
+   * 只返回维度集合，不含任何账号/人脸信息。结果缓存 120 秒，避免每次拍脸都枚举 KV。 */
+  if (action === 'engine-hint') {
+    const HINT_KEY = 'face:meta:dims';
+    try {
+      const cached = await kv.get(HINT_KEY, 'json');
+      if (cached && Array.isArray(cached.dims) && cached.t) {
+        return json({ ok: true, dims: cached.dims, cached: true });
+      }
+    } catch (e) {}
+    let uids = [];
+    try {
+      const idx = await kv.get(ADMIN_LIST_KEY, 'json');
+      if (idx && Array.isArray(idx.users)) uids = idx.users.map(x => x && x.uid).filter(Boolean);
+    } catch (e) {}
+    if (uids.length > 20) uids = uids.slice(0, 20);
+    if (!uids.length) {
+      try {
+        const page = await kv.list({ prefix: 'face:u:', limit: 20 });
+        for (const k of page.keys) {
+          const uid = k.name.slice('face:u:'.length);
+          if (uid) uids.push(uid);
+        }
+      } catch (e) {}
+    }
+    const dims = [];
+    for (const uid of uids.slice(0, 20)) {
+      let rec = null;
+      try { rec = await readFaceUser(kv, uid); } catch (e) { rec = null; }
+      if (!rec || !Array.isArray(rec.faces)) continue;
+      for (const f of rec.faces) {
+        if (!f || f.status !== 'active') continue;
+        for (const t of templatesOf(f)) if (dims.indexOf(t.length) < 0) dims.push(t.length);
+      }
+    }
+    try { await kv.put(HINT_KEY, JSON.stringify({ dims: dims, t: Date.now() }), { expirationTtl: 120 }); } catch (e) {}
+    return json({ ok: true, dims: dims, cached: false });
+  }
+
   if (action === 'login-faceid') {
     const frames = parseDescriptorList(body);
     if (!frames.length) return bad('bad_descriptor', '未采集到有效人脸特征，请重拍一张');
