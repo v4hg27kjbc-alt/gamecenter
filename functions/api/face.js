@@ -41,15 +41,18 @@ const MAX_FACES = 2;              // 每账户最多两张人脸
  *  - 配合多帧取最优后，同人分数集中在 0.72~0.94，异人集中在 0.05~0.48，
  *    0.70 放行线对异人仍留约 0.22 的安全间隔
  */
+/* 2026-12-19 统一口径：前端展示的「重合度」= 余弦相似度 ×100，
+ * 放行线统一为 80%（threshold 0.80），两个引擎维度一致，避免用户看到
+ * 「重合度 78% 却提示失败」这种口径不一致的困惑。 */
 const DESC_SPECS = {
   /* 128 维：face-api（历史记录，已绑定用户继续可用） */
-  128: { label: 'face-api', threshold: 0.70, strong: 0.86, sane: 0.55, margin: 0.04 },
+  128: { label: 'face-api', threshold: 0.80, strong: 0.90, sane: 0.58, margin: 0.04, passPercent: 80 },
   /* 1024 维：Human faceres（新采集）——同人同姿态 0.85+，换光换角度 0.62~0.85，异人 0.05~0.35 */
-  1024: { label: 'human-faceres', threshold: 0.62, strong: 0.82, sane: 0.40, margin: 0.06 }
+  1024: { label: 'human-faceres', threshold: 0.80, strong: 0.90, sane: 0.45, margin: 0.06, passPercent: 80 }
 };
-const MATCH_THRESHOLD = 0.70;     // 放行线：低于此值判为比对失败
-const MATCH_STRONG = 0.86;        // 强一致线：判定"就是同一张脸"，用于再采集续期
-const MATCH_MIN_SANE = 0.55;      // 低于此值视为明显不是同一人（提示换绑而非重试）
+const MATCH_THRESHOLD = 0.80;     // 放行线：低于此值判为比对失败（= 重合度 80%）
+const MATCH_STRONG = 0.90;        // 强一致线：判定"就是同一张脸"，用于再采集续期 / 未登记设备直登
+const MATCH_MIN_SANE = 0.58;      // 低于此值视为明显不是同一人（提示换绑而非重试）
 const MAX_MATCH_FRAMES = 8;       // 单次请求最多使用帧数（多帧取最优）
 const DESCRIPTOR_LEN = 128;
 const DESCRIPTOR_LENS = [128, 1024];
@@ -861,6 +864,8 @@ export async function onRequest(context) {
           ? '人脸比对未通过，请正对镜头重试；如果刚升级过人脸识别，请用手机号验证码登录后在「我的」中重新绑定一次'
           : '没有比对上已绑定的人脸，请用手机号验证码登录后重新绑定',
         score: Number(best.toFixed(4)),
+        percent: Math.round(best * 100),
+        passPercent: spec.passPercent,
         threshold: spec.threshold,
         dim: frames[0].length,
         engine: spec.label,
@@ -924,7 +929,156 @@ export async function onRequest(context) {
       uid: dev.uid,
       profile: profile,
       face: { faceId: bestFace.faceId, label: bestFace.label, daysLeft: aging.daysLeft, expireAt: aging.expireAt },
-      score: Number(best.toFixed(4))
+      score: Number(best.toFixed(4)),
+      percent: Math.round(best * 100),
+      passPercent: spec.passPercent
+    });
+  }
+
+  /* ---- 录入照片回传：扫脸比对时把「录入时的照片」和「当前拍的照片」放一起做重合动画 ---- */
+  if (action === 'template-photo') {
+    const deviceId = String(body.deviceId || '').trim();
+    const dKey = String(body.dKey || '').trim();
+    if (!deviceId || !dKey) return bad('device_unknown', '该设备尚未登记，请先用手机号验证码登录');
+    const dev = await readDevice(kv, deviceId);
+    if (!dev || dev.status === 'revoked') return bad('device_unknown', '该设备尚未登记，请先用手机号验证码登录', 403);
+    const expect = await sha256hex(dKey + ':' + secretOf(env));
+    if (!dev.dKeyHash || expect !== dev.dKeyHash) return bad('device_mismatch', '设备凭据校验失败，请重新登录', 403);
+    const rec = await readFaceUser(kv, dev.uid);
+    const list = rec.faces.filter(f => f.status === 'active' && (f.thumb || f.photo));
+    const f0 = list[0] || null;
+    return json({
+      ok: true,
+      hasPhoto: !!f0,
+      thumb: f0 ? (f0.thumb || f0.photo) : '',
+      label: f0 ? f0.label : '',
+      createdAt: f0 ? f0.createdAt : ''
+    });
+  }
+
+  /* ---- 未登记设备刷脸直登：1:N 匹配，只认强一致（默认 90%）且明显领先的账号 ---- */
+  if (action === 'login-faceid') {
+    const frames = parseDescriptorList(body);
+    if (!frames.length) return bad('bad_descriptor', '未采集到有效人脸特征，请重拍一张');
+    const spec = descSpec(frames[0].length);
+
+    /* 候选账号：优先读后台清单，缺失时按 KV 前缀枚举（上限 300 个账号，够小站使用） */
+    let uids = [];
+    try {
+      const idx = await kv.get(ADMIN_LIST_KEY, 'json');
+      if (idx && Array.isArray(idx.users)) uids = idx.users.map(x => x && x.uid).filter(Boolean);
+    } catch (e) {}
+    if (!uids.length) {
+      try {
+        let cursor;
+        do {
+          const page = await kv.list({ prefix: 'face:u:', cursor: cursor, limit: 200 });
+          for (const k of page.keys) {
+            const uid = k.name.slice('face:u:'.length);
+            if (uid && uids.indexOf(uid) < 0) uids.push(uid);
+          }
+          cursor = page.list_complete ? null : page.cursor;
+        } while (cursor && uids.length < 300);
+      } catch (e) {}
+    }
+    if (!uids.length) {
+      return bad('no_face', '目前还没有账号绑定过人脸，请先用手机号验证码登录，然后在「我的」里拍一张照片绑定人脸', 404);
+    }
+
+    let best = -1, second = -1, bestFace = null, bestUid = '';
+    for (const uid of uids) {
+      const rec = await readFaceUser(kv, uid);
+      for (const f of rec.faces) {
+        if (!f || f.status !== 'active') continue;
+        const s = bestScoreAgainstFace(f, frames);
+        if (s > best) { second = best; best = s; bestFace = f; bestUid = uid; }
+        else if (s > second) { second = s; }
+      }
+    }
+
+    if (best < 0) {
+      return json({ ok: false, error: 'face_dim_mismatch', hint: '识别引擎维度与已绑定模板不一致，请用手机号验证码登录后在「我的」里重新拍一张绑定人脸', dim: frames[0].length, engine: spec.label }, 401);
+    }
+    if (best < MATCH_STRONG) {
+      return json({
+        ok: false,
+        error: 'face_mismatch',
+        hint: '这台设备还没登记过人脸，本次比对重合度 ' + Math.round(best * 100) + '%，低于 ' + spec.passPercent + '%。请正对镜头重拍一张，或用手机号验证码登录一次，之后这台设备就能直接扫脸了',
+        score: Number(best.toFixed(4)),
+        threshold: spec.threshold,
+        passPercent: spec.passPercent,
+        dim: frames[0].length,
+        engine: spec.label
+      }, 401);
+    }
+    if (second >= 0 && (best - second) < 0.06) {
+      return json({ ok: false, error: 'face_ambiguous', hint: '有多个已绑定人脸都和这张照片很像，无法可靠确认身份，请改用手机号验证码登录', score: Number(best.toFixed(4)), second: Number(second.toFixed(4)) }, 401);
+    }
+
+    const aging = faceAging(bestFace);
+    if (aging.forceReface || aging.expired) {
+      return json({
+        ok: false,
+        error: aging.forceReface ? 'face_reface_required' : 'face_expired',
+        needUpdate: true,
+        daysLeft: aging.daysLeft,
+        hint: '该账号的人脸信息需要重新拍一张：请先用手机号验证码登录，然后在「我的」里重新绑定人脸',
+        score: Number(best.toFixed(4))
+      }, 401);
+    }
+
+    /* 匹配成功 → 把这台设备登记为可直登设备，下次直接扫脸 */
+    const deviceId = String(body.deviceId || '').trim();
+    if (!/^[A-Za-z0-9_\-]{8,64}$/.test(deviceId)) return bad('bad_device', '设备标识无效');
+    const existing = await readDevice(kv, deviceId);
+    if (existing && existing.uid && existing.uid !== bestUid) {
+      return bad('device_taken', '该设备已绑定其他账号，请先在该设备退出登录');
+    }
+    const dKey = randId('k');
+    const dev = existing || {
+      deviceId: deviceId,
+      uid: bestUid,
+      ua: ua,
+      platform: platformOf(ua),
+      firstSeenAt: nowIso(),
+      loginCount: 0,
+      status: 'active'
+    };
+    dev.uid = bestUid;
+    dev.ua = ua;
+    dev.platform = platformOf(ua);
+    dev.dKeyHash = await sha256hex(dKey + ':' + secretOf(env));
+    dev.trusted = true;
+    dev.verifyMethod = 'face';
+    dev.verifiedAt = nowIso();
+    dev.lastLoginAt = nowIso();
+    dev.loginCount = (dev.loginCount || 0) + 1;
+    dev.ip = ip;
+    await writeDevice(kv, dev);
+
+    let profile = null;
+    try {
+      const raw = await kv.get('acct:u:' + bestUid, 'json');
+      if (raw) {
+        profile = {
+          uid: raw.uid, username: raw.username || '',
+          nickname: raw.nickname || '', avatar: raw.avatar || '',
+          phone: maskPhone(raw.phone || raw.phoneNumber || '')
+        };
+      }
+    } catch (e) {}
+
+    return json({
+      ok: true,
+      token: await issueToken(env, bestUid, 30),
+      uid: bestUid,
+      dKey: dKey,
+      autoRegistered: true,
+      profile: profile,
+      face: { faceId: bestFace.faceId, label: bestFace.label, daysLeft: aging.daysLeft, expireAt: aging.expireAt },
+      score: Number(best.toFixed(4)),
+      percent: Math.round(best * 100),
+      passPercent: spec.passPercent
     });
   }
 

@@ -249,19 +249,35 @@
     return out;
   }
 
+  /* 多帧平均：维度必须跟随引擎（face-api=128 / human=1024）。
+   * 旧实现把维度写死 128，human 链路下 1024 维特征被裁成前 128 维，
+   * 与服务端模板维度对不上，扫脸必然失败——2026-12-19 修复为自适应。 */
   function avgDescriptor(list) {
-    if (!list.length) return null;
-    // 先取质心，剔除偏离过大的样本，再重新平均
-    var centroid = new Array(128).fill(0);
-    list.forEach(function (v) { for (var i = 0; i < 128; i++) centroid[i] += v[i] / list.length; });
-    var keep = list.filter(function (v) { return cosine(v, centroid) >= 0.55; });
-    if (!keep.length) keep = list;
-    var avg = new Array(128).fill(0);
-    keep.forEach(function (v) { for (var i = 0; i < 128; i++) avg[i] += v[i] / keep.length; });
+    if (!list || !list.length) return null;
+    var dim = list[0] ? list[0].length : 0;
+    if (!dim) return null;
+    /* 只保留与首帧同维度且长度一致的向量，跨维混采直接丢弃 */
+    var same = list.filter(function (v) { return v && v.length === dim; });
+    if (!same.length) return null;
+    var i, k;
+    var centroid = new Array(dim);
+    for (i = 0; i < dim; i++) centroid[i] = 0;
+    for (k = 0; k < same.length; k++) {
+      for (i = 0; i < dim; i++) centroid[i] += same[k][i] / same.length;
+    }
+    /* 剔除离群帧（闭眼、回头、糊帧），门槛随维度自适应 */
+    var gate = dim >= 512 ? 0.72 : 0.55;
+    var keep = same.filter(function (v) { return cosine(v, centroid) >= gate; });
+    if (!keep.length) keep = same;
+    var avg = new Array(dim);
+    for (i = 0; i < dim; i++) avg[i] = 0;
+    for (k = 0; k < keep.length; k++) {
+      for (i = 0; i < dim; i++) avg[i] += keep[k][i] / keep.length;
+    }
     var sq = 0;
-    for (var i = 0; i < 128; i++) sq += avg[i] * avg[i];
+    for (i = 0; i < dim; i++) sq += avg[i] * avg[i];
     var n = Math.sqrt(sq) || 1;
-    for (i = 0; i < 128; i++) avg[i] /= n;
+    for (i = 0; i < dim; i++) avg[i] /= n;
     return avg;
   }
 
@@ -1315,15 +1331,10 @@
 
     api('status', {}).then(function (st) {
       body.innerHTML = '';
-      var known = !!(st && st.known);
-      var hasFace = !!(st && st.hasFace);
-
-      if (!known || !hasFace) {
-        // 未登记设备 / 该账号未绑定人脸 → 手机号验证码兜底
-        renderVerify(body, panel, got, st, prefill);
-        return;
-      }
-      renderScan(body, panel, got, st);
+      /* 2026-12-19：任何设备都先给「拍一张照片」的入口。
+         已登记设备走 1:1 比对；未登记设备自动走全库 1:N 比对，命中后本设备
+         自动登记。验证码登录降级为面板里的次要入口，不再强制先走验证码。 */
+      renderScan(body, panel, got, st || {}, prefill);
     });
   }
 
@@ -1440,7 +1451,13 @@
   }
 
   /* 已登记设备：直接扫脸 */
-  function renderScan(body, panel, got, st) {
+  /* ---------------- 扫脸验证：手动「拍一张照片」+ 双图重合比对 ----------------
+     交互（2026-12-19 改版）：
+       · 摄像头开着，人脸放进框里，点「拍一张照片」；
+       · 系统把刚拍的照片与「录入时的人脸照片」左右并排、并做半透明叠加动画，
+         同时给出实时重合度百分比；
+       · 重合度 ≥ 80% 判通过，播放原验证动画并进入站点；< 80% 提示重拍一张。 */
+  function renderScan(body, panel, got, st, prefill) {
     var stage = el('div', 'gcf-stage');
     stage.setAttribute('data-dir', 'center');
     stage.innerHTML =
@@ -1448,80 +1465,228 @@
       '<div class="gcf-vignette"></div>' +
       '<div class="gcf-whiteout"></div>' +
       '<div class="gcf-ring"></div>' +
+      '<div class="gcf-guide"></div>' +
       '<div class="gcf-progress"><i></i></div>' +
-      '<div class="gcf-bubble">正在启动摄像头…</div>' +
+      '<div class="gcf-bubble">把脸放进框里，然后点下面的按钮拍一张照片</div>' +
       '<div class="gcf-scanlayer"><div class="gcf-scanline"></div></div>' +
-      '<div class="gcf-stamp">✓</div>';
+      '<div class="gcf-stamp">\u2713</div>' +
+      '<div class="gcf-shutter"></div>';
     body.appendChild(stage);
 
-    var info = el('p', 'gcf-tip', '本设备已登记' + (st && st.phoneMasked ? '（账号 ' + st.phoneMasked + '）' : '') +
-      '，请正视摄像头完成人脸验证。');
+    /* 比对面板：左＝录入时照片，右＝刚拍照片（带录入照片的叠加层），中间＝重合度 */
+    var cmp = el('div', 'gcf-cmp');
+    cmp.style.display = 'none';
+    cmp.innerHTML =
+      '<div class="gcf-cmp-row">' +
+        '<figure class="gcf-cmp-cell gcf-cmp-ref"><img alt="录入时的照片"><figcaption>录入时的照片</figcaption></figure>' +
+        '<div class="gcf-cmp-mid">' +
+          '<span class="gcf-cmp-pct">--%</span>' +
+          '<span class="gcf-cmp-pass">通过线 80%</span>' +
+        '</div>' +
+        '<figure class="gcf-cmp-cell gcf-cmp-shot">' +
+          '<span class="gcf-cmp-ghost"></span>' +
+          '<img alt="刚拍的照片"><figcaption>刚拍的照片</figcaption>' +
+        '</figure>' +
+      '</div>' +
+      '<div class="gcf-cmp-bar"><i></i><b></b></div>' +
+      '<div class="gcf-cmp-note"></div>';
+    body.appendChild(cmp);
+
+    var refFig = cmp.querySelector('.gcf-cmp-ref');
+    var shotFig = cmp.querySelector('.gcf-cmp-shot');
+    var refImg = refFig.querySelector('img');
+    var shotImg = shotFig.querySelector('img');
+    var ghost = cmp.querySelector('.gcf-cmp-ghost');
+    var pctEl = cmp.querySelector('.gcf-cmp-pct');
+    var passEl = cmp.querySelector('.gcf-cmp-pass');
+    var barFill = cmp.querySelector('.gcf-cmp-bar i');
+    var barMark = cmp.querySelector('.gcf-cmp-bar b');
+    var noteEl = cmp.querySelector('.gcf-cmp-note');
+    barMark.style.left = '80%';
+    refFig.style.display = 'none';
+
+    var info = el('p', 'gcf-tip', (st && st.known
+      ? '本设备已登记' + (st.phoneMasked ? '（账号 ' + st.phoneMasked + '）' : '') + '，'
+      : '') + '点「拍一张照片」，系统会自动和你录入时的人脸照片比对，重合度达到 80% 即通过。');
     body.appendChild(info);
 
-    var scanBtn = el('button', 'gcf-btn primary', '开始扫脸验证');
-    scanBtn.type = 'button';
-    scanBtn.style.marginTop = '10px';
-    body.appendChild(scanBtn);
+    var shootBtn = el('button', 'gcf-btn primary', '拍一张照片');
+    shootBtn.type = 'button';
+    shootBtn.style.marginTop = '10px';
+    body.appendChild(shootBtn);
 
     var tipRow = el('p', 'gcf-tip');
     body.appendChild(tipRow);
+
+    /* 次要入口：扫不了脸时仍可走手机号验证码，并顺带登记本设备 */
+    var altBtn = el('button', 'gcf-btn ghost', '用手机号验证码登录');
+    altBtn.type = 'button';
+    altBtn.style.marginTop = '8px';
+    altBtn.style.fontSize = '13px';
+    altBtn.onclick = function () {
+      closeCamera();
+      body.innerHTML = '';
+      renderVerify(body, panel, got, st || {}, prefill);
+    };
+    body.appendChild(altBtn);
 
     var video = stage.querySelector('video');
     var bubble = stage.querySelector('.gcf-bubble');
     var bar = stage.querySelector('.gcf-progress i');
     var busy = false;
+    var camReady = false;
+    var PASS = 80;
 
-    scanBtn.onclick = function () {
+    /* 拉取「录入时的人脸照片」（设备凭据校验后返回，未登记则返回空） */
+    function fetchRefPhoto() {
+      if (!deviceKey()) return Promise.resolve('');
+      return api('template-photo', { dKey: deviceKey() }).then(function (r) {
+        return (r && r.ok && r.thumb) ? r.thumb : '';
+      }).catch(function () { return ''; });
+    }
+
+    function showPair(shot) {
+      cmp.style.display = 'block';
+      cmp.className = 'gcf-cmp';
+      pctEl.textContent = '--%';
+      barFill.style.width = '0%';
+      if (shot) shotImg.src = shot;
+      noteEl.textContent = '正在调取你录入时的人脸照片…';
+      fetchRefPhoto().then(function (ref) {
+        if (ref) {
+          refImg.src = ref;
+          refFig.style.display = '';
+          ghost.style.backgroundImage = 'url("' + ref + '")';
+          ghost.style.display = '';
+          noteEl.textContent = '左边是录入时的照片，右边是刚拍的照片（叠加的是录入照片），正在比对重合度…';
+        } else {
+          refFig.style.display = 'none';
+          ghost.style.display = 'none';
+          noteEl.textContent = '这台设备还没有录入照片，正在用全库已绑定人脸比对，只认 90% 以上的强一致…';
+        }
+      });
+    }
+
+    function showScore(pct, ok) {
+      pct = Math.max(0, Math.min(100, Number(pct) || 0));
+      var t0 = Date.now();
+      function tick() {
+        var k = Math.min(1, (Date.now() - t0) / 700);
+        var cur = Math.round(pct * k);
+        pctEl.textContent = cur + '%';
+        barFill.style.width = cur + '%';
+        if (k < 1) { requestAnimationFrame(tick); return; }
+        pctEl.textContent = pct + '%';
+        barFill.style.width = pct + '%';
+        cmp.className = 'gcf-cmp ' + (ok ? 'is-pass' : 'is-fail');
+        noteEl.textContent = ok
+          ? '重合度 ' + pct + '%，已达到通过线 ' + PASS + '%'
+          : '重合度 ' + pct + '%，还没到通过线 ' + PASS + '%，请正对镜头、光线亮一点再拍一张';
+      }
+      tick();
+    }
+
+    function ensureCam() {
+      if (camReady) return Promise.resolve();
+      return openCamera(video).then(function () {
+        return waitVideoReady(video);
+      }).then(function () { camReady = true; });
+    }
+
+    function shoot() {
       if (busy) return;
       busy = true;
-      scanBtn.disabled = true;
-      scanBtn.textContent = '验证中…';
-      bubble.textContent = '正在启动摄像头…';
-      openCamera(video).then(function () {
-        return waitVideoReady(video);
-      }).then(function () {
-        bubble.textContent = '请正视摄像头，保持不动';
-        bar.style.width = '25%';
-        var E = window.GCFaceEngine;
+      shootBtn.disabled = true;
+      shootBtn.textContent = '正在比对…';
+      tipRow.className = 'gcf-tip';
+      tipRow.textContent = '';
+      var E = window.GCFaceEngine;
+
+      ensureCam().then(function () {
+        bubble.textContent = '正在加载识别引擎…';
         if (!E) throw new Error('人脸识别引擎未加载，请刷新页面重试');
-        return E.load().then(function () {
-          return new Promise(function (resolve) {
-            var frames = [];
-            var t0 = Date.now();
-            function grab() {
-              var el2 = Date.now() - t0;
-              // 多采几帧求平均，比对更稳（至少 6 帧且满 1.2 秒才结束，最长 6 秒）
-              if (el2 >= 6000 || (el2 >= 1200 && frames.length >= 6)) { resolve(frames); return; }
-              E.detect(video).then(function (r) {
-                if (r && r.descriptor) frames.push(r);
-                bar.style.width = Math.min(92, 25 + (Date.now() - t0) / 22) + '%';
-                if (r) bubble.textContent = '已识别到人脸，正在比对…';
-                else bubble.textContent = '请正视摄像头，保持不动';
-                setTimeout(grab, 120);
-              }).catch(function () { setTimeout(grab, 220); });
-            }
-            grab();
-          });
+        return E.load();
+      }).then(function () {
+        bubble.textContent = '保持不动，正在拍这一张…';
+        bar.style.width = '30%';
+        return new Promise(function (resolve) {
+          var frames = [];
+          var t0 = Date.now();
+          function step() {
+            var el2 = Date.now() - t0;
+            if (el2 >= 3200 || (el2 >= 1100 && frames.length >= 8)) { resolve(frames); return; }
+            E.detect(video).then(function (r) {
+              if (r && r.descriptor) frames.push(r);
+              bar.style.width = Math.min(90, 30 + (Date.now() - t0) / 16) + '%';
+              bubble.textContent = r ? '已锁定人脸，正在采集…' : '把脸放进框里，保持不动';
+              setTimeout(step, 110);
+            }).catch(function () { setTimeout(step, 220); });
+          }
+          step();
         });
       }).then(function (frames) {
-        bar.style.width = '100%';
-        bubble.textContent = '正在比对…';
-        if (!frames || frames.length < 4) throw new Error('未采集到有效画面，请确认光线与摄像头');
-        /* 多帧按质量取最优 6 帧，去掉重复帧，避免同姿态凑数 */
-        var E3 = window.GCFaceEngine;
-        var picked = (E3 && typeof E3.pickTopFrames === 'function') ? E3.pickTopFrames(frames, 6) : frames;
-        var descs = [];
-        for (var fi = 0; fi < picked.length; fi++) {
-          if (picked[fi] && picked[fi].descriptor) descs.push(picked[fi].descriptor);
+        if (!frames || frames.length < 2) {
+          throw new Error('没有拍到清晰的人脸，请正对镜头、光线亮一点再拍一张');
         }
-        if (!descs.length) throw new Error('人脸特征生成失败');
-        var desc = avgDescriptor(descs) || descs[0];
-        if (!desc) throw new Error('人脸特征生成失败');
-        return api('login', { descriptor: desc, descriptors: descs.slice(0, 8), dKey: deviceKey(), ua: navigator.userAgent });
+        var picked = (E && typeof E.pickTopFrames === 'function') ? E.pickTopFrames(frames, 6) : frames;
+        var descs = [];
+        var i;
+        for (i = 0; i < picked.length; i++) {
+          if (picked[i] && picked[i].descriptor) descs.push(picked[i].descriptor);
+        }
+        if (!descs.length) {
+          for (i = 0; i < frames.length; i++) {
+            if (frames[i] && frames[i].descriptor) descs.push(frames[i].descriptor);
+          }
+        }
+        if (!descs.length) throw new Error('人脸特征生成失败，请重拍一张');
+
+        var shot = '';
+        try { shot = shotDataUrl(video, 480, 0.82, 240000) || ''; } catch (e) { shot = ''; }
+        stage.classList.add('gcf-flash');
+        var gd = stage.querySelector('.gcf-guide');
+        if (gd) gd.style.opacity = '0';
+        setTimeout(function () { stage.classList.remove('gcf-flash'); }, 480);
+        bar.style.width = '100%';
+        bubble.textContent = '正在比对两张照片…';
+        showPair(shot);
+
+        var avg = avgDescriptor(descs) || descs[0];
+        var payload = {
+          descriptor: avg,
+          descriptors: descs.slice(0, 5),
+          dKey: deviceKey(),
+          ua: navigator.userAgent
+        };
+        return api('login', payload).then(function (r) {
+          /* 未登记 / 凭据失效的设备：自动走全库 1:N 比对（只认强一致），
+             命中后服务端会把本设备登记为可直登设备，下次就能直接扫脸 */
+          if (r && !r.ok && (r.error === 'device_unknown' || r.error === 'device_mismatch')) {
+            return api('login-faceid', {
+              descriptor: avg,
+              descriptors: descs.slice(0, 5),
+              ua: navigator.userAgent
+            }).then(function (r2) {
+              if (r2 && r2.ok && r2.dKey) lset(K_DKEY, r2.dKey);
+              return r2;
+            });
+          }
+          return r;
+        });
       }).then(function (r) {
+        var pct = (r && typeof r.percent === 'number')
+          ? r.percent
+          : (r && typeof r.score === 'number' ? Math.round(r.score * 100) : 0);
+        if (r && r.passPercent) PASS = r.passPercent;
+        passEl.textContent = '通过线 ' + PASS + '%';
+        barMark.style.left = PASS + '%';
+        showScore(pct, !!(r && r.ok));
+        busy = false;
+
         if (r && r.ok) {
           setToken(r.token);
-          bubble.textContent = '识别完成';
+          bubble.textContent = '重合度 ' + pct + '%，验证通过';
+          shootBtn.textContent = '验证通过';
           playBlurTransition(stage, function () {
             playScanSuccess(stage, function () {
               setTimeout(function () {
@@ -1530,25 +1695,31 @@
               }, 620);
             });
           });
-        } else {
-          // 识别失败 → 直接登出
-          doLogout((r && r.hint) || '人脸验证未通过，请重新登录');
+          return;
         }
+
+        shootBtn.disabled = false;
+        shootBtn.textContent = '重拍一张';
+        tipRow.className = 'gcf-tip err';
+        tipRow.textContent = (r && r.hint) || ('重合度 ' + pct + '%，低于 ' + PASS + '%，请正对镜头重拍一张');
+        bubble.textContent = '这张没通过，请重拍一张';
       }).catch(function (err) {
         busy = false;
-        scanBtn.disabled = false;
-        scanBtn.textContent = '重新扫脸验证';
+        shootBtn.disabled = false;
+        shootBtn.textContent = '重拍一张';
         tipRow.className = 'gcf-tip err';
-        tipRow.textContent = (err && err.message) || '扫脸失败，请重试';
+        tipRow.textContent = (err && err.message) || '拍照比对失败，请重试';
         bubble.textContent = '请调整后重试';
       });
-    };
+    }
 
-    // 若用户已登录则无需扫脸
+    shootBtn.onclick = shoot;
+
+    /* 若用户已登录则无需扫脸 */
     if (token()) {
       info.textContent = '您当前已登录。如需测试扫脸登录，请先在「我的」中退出登录。';
-      scanBtn.disabled = true;
-      scanBtn.textContent = '已登录状态';
+      shootBtn.disabled = true;
+      shootBtn.textContent = '已登录状态';
     }
   }
 
