@@ -947,12 +947,23 @@ export async function onRequest(context) {
     const rec = await readFaceUser(kv, dev.uid);
     const list = rec.faces.filter(f => f.status === 'active' && (f.thumb || f.photo));
     const f0 = list[0] || null;
+    /* 模板维度：前端据此选择同维引擎提特征，避免 1024/128 混用导致比对必失败 */
+    let dims = [];
+    if (f0) {
+      const tpl = templatesOf(f0);
+      for (const t of tpl) {
+        const n = Array.isArray(t) ? t.length : 0;
+        if (n && dims.indexOf(n) < 0) dims.push(n);
+      }
+    }
     return json({
       ok: true,
       hasPhoto: !!f0,
       thumb: f0 ? (f0.thumb || f0.photo) : '',
       label: f0 ? f0.label : '',
-      createdAt: f0 ? f0.createdAt : ''
+      createdAt: f0 ? f0.createdAt : '',
+      dims: dims,
+      dim: dims[0] || 0
     });
   }
 
@@ -962,12 +973,13 @@ export async function onRequest(context) {
     if (!frames.length) return bad('bad_descriptor', '未采集到有效人脸特征，请重拍一张');
     const spec = descSpec(frames[0].length);
 
-    /* 候选账号：优先读后台清单，缺失时按 KV 前缀枚举（上限 300 个账号，够小站使用） */
+    /* 候选账号：优先读后台清单，缺失时按 KV 前缀枚举（上限 30 个，避免 KV subrequest 超限） */
     let uids = [];
     try {
       const idx = await kv.get(ADMIN_LIST_KEY, 'json');
       if (idx && Array.isArray(idx.users)) uids = idx.users.map(x => x && x.uid).filter(Boolean);
     } catch (e) {}
+    if (uids.length > 30) uids = uids.slice(0, 30);
     if (!uids.length) {
       try {
         let cursor;
@@ -978,7 +990,7 @@ export async function onRequest(context) {
             if (uid && uids.indexOf(uid) < 0) uids.push(uid);
           }
           cursor = page.list_complete ? null : page.cursor;
-        } while (cursor && uids.length < 300);
+        } while (cursor && uids.length < 30);
       } catch (e) {}
     }
     if (!uids.length) {
@@ -999,11 +1011,12 @@ export async function onRequest(context) {
     if (best < 0) {
       return json({ ok: false, error: 'face_dim_mismatch', hint: '识别引擎维度与已绑定模板不一致，请用手机号验证码登录后在「我的」里重新拍一张绑定人脸', dim: frames[0].length, engine: spec.label }, 401);
     }
-    if (best < MATCH_STRONG) {
+    const needStrong = Math.min(spec.strong, spec.threshold + 0.05);
+    if (best < needStrong) {
       return json({
         ok: false,
         error: 'face_mismatch',
-        hint: '这台设备还没登记过人脸，本次比对重合度 ' + Math.round(best * 100) + '%，低于 ' + spec.passPercent + '%。请正对镜头重拍一张，或用手机号验证码登录一次，之后这台设备就能直接扫脸了',
+        hint: '这台设备还没登记过人脸，本次比对重合度 ' + Math.round(best * 100) + '%，未达到 ' + Math.round(needStrong * 100) + '% 的强一致线。请正对镜头重拍一张，或用手机号验证码登录一次，之后这台设备就能直接扫脸了',
         score: Number(best.toFixed(4)),
         threshold: spec.threshold,
         passPercent: spec.passPercent,

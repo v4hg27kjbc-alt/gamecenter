@@ -266,7 +266,7 @@
       for (i = 0; i < dim; i++) centroid[i] += same[k][i] / same.length;
     }
     /* 剔除离群帧（闭眼、回头、糊帧），门槛随维度自适应 */
-    var gate = dim >= 512 ? 0.72 : 0.55;
+    var gate = dim >= 512 ? 0.72 : 0.45;
     var keep = same.filter(function (v) { return cosine(v, centroid) >= gate; });
     if (!keep.length) keep = same;
     var avg = new Array(dim);
@@ -1538,11 +1538,22 @@
     var PASS = 80;
 
     /* 拉取「录入时的人脸照片」（设备凭据校验后返回，未登记则返回空） */
-    function fetchRefPhoto() {
-      if (!deviceKey()) return Promise.resolve('');
+    var refCache = null;
+    /* 拉取「录入时的人脸照片」+ 模板维度（设备凭据校验后返回，未登记则返回空） */
+    function loadRef() {
+      if (refCache) return Promise.resolve(refCache);
+      if (!deviceKey()) { refCache = { thumb: '', dims: [], dim: 0 }; return Promise.resolve(refCache); }
       return api('template-photo', { dKey: deviceKey() }).then(function (r) {
-        return (r && r.ok && r.thumb) ? r.thumb : '';
-      }).catch(function () { return ''; });
+        refCache = {
+          thumb: (r && r.ok && r.thumb) ? r.thumb : '',
+          dims: (r && r.ok && r.dims) ? r.dims : [],
+          dim: (r && r.ok && r.dim) ? r.dim : 0
+        };
+        return refCache;
+      }).catch(function () {
+        refCache = { thumb: '', dims: [], dim: 0 };
+        return refCache;
+      });
     }
 
     function showPair(shot) {
@@ -1552,7 +1563,8 @@
       barFill.style.width = '0%';
       if (shot) shotImg.src = shot;
       noteEl.textContent = '正在调取你录入时的人脸照片…';
-      fetchRefPhoto().then(function (ref) {
+      loadRef().then(function (rf) {
+        var ref = rf.thumb;
         if (ref) {
           refImg.src = ref;
           refFig.style.display = '';
@@ -1593,6 +1605,85 @@
       }).then(function () { camReady = true; });
     }
 
+
+    /* 多帧优选：先按引擎质量分挑前 6 帧，凑不够就用全部帧 */
+    function pickDescs(frames) {
+      var E = window.GCFaceEngine;
+      var picked = (E && typeof E.pickTopFrames === 'function') ? E.pickTopFrames(frames, 6) : frames;
+      var out = [];
+      var i;
+      for (i = 0; i < picked.length; i++) {
+        if (picked[i] && picked[i].descriptor) out.push(picked[i].descriptor);
+      }
+      if (!out.length) {
+        for (i = 0; i < frames.length; i++) {
+          if (frames[i] && frames[i].descriptor) out.push(frames[i].descriptor);
+        }
+      }
+      return out;
+    }
+
+    /* 按模板维度采集一帧帧特征：dim=128 用 face-api，dim=1024 用 Human，0 用默认通道 */
+    function collect(dim) {
+      var E = window.GCFaceEngine;
+      /* 128 维要走 face-api：先把模型加载完再开始计时，避免加载耗掉采集窗口 */
+      var warm = (dim === 128 && E && typeof E.detectDim === 'function')
+        ? E.detectDim(video, 128).catch(function () { return null; })
+        : Promise.resolve(null);
+      return warm.then(function (first) {
+      return new Promise(function (resolve) {
+        var frames = [];
+        if (first && first.descriptor) frames.push(first);
+        var t0 = Date.now();
+        function step() {
+          var el2 = Date.now() - t0;
+          if (el2 >= 3200 || (el2 >= 1100 && frames.length >= 8)) { resolve(frames); return; }
+          var task = (E && typeof E.detectDim === 'function') ? E.detectDim(video, dim) : E.detect(video);
+          task.then(function (r) {
+            if (r && r.descriptor) frames.push(r);
+            bar.style.width = Math.min(90, 30 + (Date.now() - t0) / 16) + '%';
+            bubble.textContent = r ? '已锁定人脸，正在采集…' : '把脸放进框里，保持不动';
+            setTimeout(step, 110);
+          }).catch(function () { setTimeout(step, 220); });
+        }
+        step();
+      });
+      });
+    }
+
+    /* 换一个特征维度重试（模板 128 ↔ 1024 互为兜底） */
+    function altDim(dim) {
+      var E = window.GCFaceEngine;
+      if (dim === 128) return 1024;
+      if (dim === 1024) return 128;
+      var now = (E && typeof E.engine === 'function') ? E.engine() : 'none';
+      return now === 'faceapi' ? 1024 : 128;
+    }
+
+    /* 用一批特征去比对：先当已登记设备走 1:1，凭据不通再走全库 1:N */
+    function compare(descs) {
+      var avg = avgDescriptor(descs) || descs[0];
+      var payload = {
+        descriptor: avg,
+        descriptors: descs.slice(0, 5),
+        dKey: deviceKey(),
+        ua: navigator.userAgent
+      };
+      return api('login', payload).then(function (r) {
+        if (r && !r.ok && (r.error === 'device_unknown' || r.error === 'device_mismatch')) {
+          return api('login-faceid', {
+            descriptor: avg,
+            descriptors: descs.slice(0, 5),
+            ua: navigator.userAgent
+          }).then(function (r2) {
+            if (r2 && r2.ok && r2.dKey) lset(K_DKEY, r2.dKey);
+            return r2;
+          });
+        }
+        return r;
+      });
+    }
+
     function shoot() {
       if (busy) return;
       busy = true;
@@ -1607,72 +1698,42 @@
         if (!E) throw new Error('人脸识别引擎未加载，请刷新页面重试');
         return E.load();
       }).then(function () {
-        bubble.textContent = '保持不动，正在拍这一张…';
-        bar.style.width = '30%';
-        return new Promise(function (resolve) {
-          var frames = [];
-          var t0 = Date.now();
-          function step() {
-            var el2 = Date.now() - t0;
-            if (el2 >= 3200 || (el2 >= 1100 && frames.length >= 8)) { resolve(frames); return; }
-            E.detect(video).then(function (r) {
-              if (r && r.descriptor) frames.push(r);
-              bar.style.width = Math.min(90, 30 + (Date.now() - t0) / 16) + '%';
-              bubble.textContent = r ? '已锁定人脸，正在采集…' : '把脸放进框里，保持不动';
-              setTimeout(step, 110);
-            }).catch(function () { setTimeout(step, 220); });
-          }
-          step();
-        });
-      }).then(function (frames) {
-        if (!frames || frames.length < 2) {
-          throw new Error('没有拍到清晰的人脸，请正对镜头、光线亮一点再拍一张');
+        var didShot = false;
+        function takeShot() {
+          if (didShot) return;
+          didShot = true;
+          var s = '';
+          try { s = shotDataUrl(video, 480, 0.82, 240000) || ''; } catch (e) { s = ''; }
+          stage.classList.add('gcf-flash');
+          var gd = stage.querySelector('.gcf-guide');
+          if (gd) gd.style.opacity = '0';
+          setTimeout(function () { stage.classList.remove('gcf-flash'); }, 480);
+          bar.style.width = '100%';
+          bubble.textContent = '正在比对两张照片…';
+          showPair(s);
         }
-        var picked = (E && typeof E.pickTopFrames === 'function') ? E.pickTopFrames(frames, 6) : frames;
-        var descs = [];
-        var i;
-        for (i = 0; i < picked.length; i++) {
-          if (picked[i] && picked[i].descriptor) descs.push(picked[i].descriptor);
-        }
-        if (!descs.length) {
-          for (i = 0; i < frames.length; i++) {
-            if (frames[i] && frames[i].descriptor) descs.push(frames[i].descriptor);
-          }
-        }
-        if (!descs.length) throw new Error('人脸特征生成失败，请重拍一张');
 
-        var shot = '';
-        try { shot = shotDataUrl(video, 480, 0.82, 240000) || ''; } catch (e) { shot = ''; }
-        stage.classList.add('gcf-flash');
-        var gd = stage.querySelector('.gcf-guide');
-        if (gd) gd.style.opacity = '0';
-        setTimeout(function () { stage.classList.remove('gcf-flash'); }, 480);
-        bar.style.width = '100%';
-        bubble.textContent = '正在比对两张照片…';
-        showPair(shot);
-
-        var avg = avgDescriptor(descs) || descs[0];
-        var payload = {
-          descriptor: avg,
-          descriptors: descs.slice(0, 5),
-          dKey: deviceKey(),
-          ua: navigator.userAgent
-        };
-        return api('login', payload).then(function (r) {
-          /* 未登记 / 凭据失效的设备：自动走全库 1:N 比对（只认强一致），
-             命中后服务端会把本设备登记为可直登设备，下次就能直接扫脸 */
-          if (r && !r.ok && (r.error === 'device_unknown' || r.error === 'device_mismatch')) {
-            return api('login-faceid', {
-              descriptor: avg,
-              descriptors: descs.slice(0, 5),
-              ua: navigator.userAgent
-            }).then(function (r2) {
-              if (r2 && r2.ok && r2.dKey) lset(K_DKEY, r2.dKey);
-              return r2;
+        /* 采一帧特征 → 比对；一帧都没采到或模板维度不符时，换另一种引擎重来（最多两跳） */
+        function runShoot(dim, depth) {
+          bubble.textContent = depth === 0 ? '保持不动，正在拍这一张…' : '正在用兼容引擎再拍一次…';
+          bar.style.width = depth === 0 ? '30%' : '24%';
+          return collect(dim).then(function (frames) {
+            var descs = pickDescs(frames);
+            if (!descs.length) {
+              if (depth >= 1) throw new Error('没有拍到清晰的人脸，请正对镜头、光线亮一点再拍一张');
+              return runShoot(altDim(dim), depth + 1);
+            }
+            takeShot();
+            return compare(descs).then(function (r) {
+              if (r && !r.ok && r.error === 'face_dim_mismatch' && depth < 1) {
+                return runShoot(altDim(dim), depth + 1);
+              }
+              return r;
             });
-          }
-          return r;
-        });
+          });
+        }
+
+        return loadRef().then(function (rf) { return runShoot(rf.dim || 0, 0); });
       }).then(function (r) {
         var pct = (r && typeof r.percent === 'number')
           ? r.percent

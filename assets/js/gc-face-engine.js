@@ -455,8 +455,24 @@
     return out;
   }
 
-  function faceapiDetect(video) {
-    if (!global.faceapi || mode !== 'faceapi') return Promise.resolve(null);
+  /* 只装载 face-api 模型，不修改 mode 主标记（供 128 维兼容提取使用） */
+  function ensureFaceapiNets() {
+    if (faceapiReady && global.faceapi) return Promise.resolve(true);
+    if (global.faceapi) {
+      return loadFaceapiModels().then(function () { faceapiReady = true; return true; });
+    }
+    if (!faceapiLoading) {
+      faceapiLoading = injectScript(FACEAPI_SCRIPT, 'faceapi')
+        .then(loadFaceapiModels)
+        .then(function () { faceapiReady = true; return true; })
+        .catch(function (err) { faceapiLoading = null; throw err; });
+    }
+    return faceapiLoading;
+  }
+
+  function faceapiDetect(video, force) {
+    if (!global.faceapi) return Promise.resolve(null);
+    if (mode !== 'faceapi' && !force) return Promise.resolve(null);
     var fa = global.faceapi;
     return fa
       .detectSingleFace(video, detectOptions())
@@ -576,6 +592,26 @@
     return detect(video).then(function (r) { return r ? r.descriptor : null; });
   }
 
+  /* 按指定特征维度检测：128 走 face-api，1024 走 Human，其它取默认通道。
+     用于和已绑定模板的维度对齐，避免"引擎换维 → 模板对不上 → 永远失败"。 */
+  function detectDim(video, dim) {
+    var d = Number(dim) || 0;
+    if (d === 128) {
+      if (faceapiReady && global.faceapi) return faceapiDetect(video, true);
+      return ensureFaceapiNets().then(function () { return faceapiDetect(video, true); })
+        .catch(function () { return null; });
+    }
+    if (d === 1024) {
+      if (humanReady && !humanBroken) {
+        return humanDetect(video).catch(function () { return null; });
+      }
+      return load().then(function () {
+        return (humanReady && !humanBroken) ? humanDetect(video).catch(function () { return null; }) : null;
+      }).catch(function () { return null; });
+    }
+    return detect(video);
+  }
+
   /* 头姿 → 方向命中判定（dir: center|up|down|left|right） */
   function matchDir(dir, pose, th) {
     var t = th || TH;
@@ -604,6 +640,7 @@
     load: load,
     isReady: isReady,
     detect: detect,
+    detectDim: detectDim,
     descriptor: descriptor,
     matchDir: matchDir,
     poseOf: poseOf,
