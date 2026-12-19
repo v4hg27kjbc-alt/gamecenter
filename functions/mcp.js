@@ -113,7 +113,16 @@ async function authenticate(request, env) {
             scopes: scopes,
             token_fp: fp,
             token_label: (rec.platformName || rec.platform || '平台') + ' · ' + rec.uid,
-            via: 'platform-bind'
+            via: 'platform-bind',
+            token_hash: await shaFull(token),
+            bind: {
+              uid: rec.uid,
+              phoneMask: rec.phoneMask || '',
+              platform: rec.platform || '',
+              platformName: rec.platformName || '平台',
+              boundAt: rec.boundAt || '',
+              source: rec.source || ''
+            }
           };
         }
       } catch (e) {}
@@ -121,7 +130,39 @@ async function authenticate(request, env) {
     return { error: '未授权：token 无效或已吊销', token_fp: fp };
   }
   const scopes = Array.isArray(hit.scopes) ? hit.scopes.slice() : [];
-  return { user_id: hit.user_id || 'owner', scopes, token_fp: fp, token_label: hit.note || hit.user_id || 'owner' };
+  const tokenHash = await shaFull(token);
+  const base = {
+    user_id: hit.user_id || 'owner',
+    scopes: scopes,
+    token_fp: fp,
+    token_label: hit.note || hit.user_id || 'owner',
+    token_hash: tokenHash,
+  };
+  /* 这条 MCP 令牌若已在连接页被用户用「手机号 + 登录密码」确认过，即升级为该馆内账号身份 */
+  const bindKv = kvPick(env);
+  if (bindKv && tokenHash) {
+    try {
+      const b = await bindKv.get('mcp:bind:' + tokenHash, 'json');
+      if (b && b.uid && b.status === 'active') {
+        const sc = ['read:public', 'read:private', 'write:private'];
+        for (let i = 0; i < scopes.length; i++) if (sc.indexOf(scopes[i]) < 0) sc.push(scopes[i]);
+        return Object.assign({}, base, {
+          user_id: 'gc:' + b.uid,
+          scopes: sc,
+          token_label: (b.platformName || 'AI 助理') + ' · ' + b.uid,
+          via: 'ai-bind',
+          bind: {
+            uid: b.uid,
+            phoneMask: b.phoneMask || '',
+            platform: b.platform || '',
+            platformName: b.platformName || 'AI 助理',
+            boundAt: b.boundAt || '',
+          },
+        });
+      }
+    } catch (e) {}
+  }
+  return base;
 }
 
 const clampInt = (v, def, min, max) => {
@@ -153,6 +194,40 @@ const toolErr = (msg) => {
   return e;
 };
 
+/* ---------------- AI 账号连接（绑定）辅助 ---------------- */
+const BIND_CONNECT_PAGE = 'https://henry126923.pages.dev/connect.html';
+const BIND_PLATFORM_NAMES = { doubao: '豆包办公', workbuddy: 'WorkBuddy', qwen: '千问办公', 'ai-agent': 'AI 助理' };
+
+function bindCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) out += alphabet[bytes[i] % alphabet.length];
+  return out;
+}
+
+function phoneDigits(v) {
+  let s = String(v || '').replace(/[^\d]/g, '');
+  if (s.length === 13 && s.indexOf('86') === 0) s = s.slice(2);
+  return /^1[3-9]\d{9}$/.test(s) ? s : '';
+}
+
+/* 判定发起绑定的 AI 平台：显式参数 > 令牌备注 > UA */
+function bindPlatformId(explicit, ctx) {
+  const pid = String(explicit || '').trim().toLowerCase();
+  if (BIND_PLATFORM_NAMES[pid]) return pid;
+  const label = String((ctx.auth && ctx.auth.token_label) || '').toLowerCase();
+  if (/doubao|豆包/.test(label)) return 'doubao';
+  if (/workbuddy/.test(label)) return 'workbuddy';
+  if (/qwen|qianwen|tongyi|千问/.test(label)) return 'qwen';
+  const ua = String((ctx.meta && ctx.meta.ua) || '');
+  if (/doubao/i.test(ua)) return 'doubao';
+  if (/workbuddy/i.test(ua)) return 'workbuddy';
+  if (/qwen|qianwen|tongyi/i.test(ua)) return 'qwen';
+  return 'ai-agent';
+}
+
 /* ---------------- 工具契约（§7） ---------------- */
 const AIRCRAFT_COLS = `a.id, a.model, a.manufacturer, a.country, a.category,
   a.cruise_speed_kmh, a.range_km, a.capacity, a.first_flight_year, a.description, a.image_url`;
@@ -164,7 +239,114 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     scope: null,
     annotations: { readOnlyHint: true, idempotentHint: true },
-    run: async (ctx) => txt({ ok: true, server: SERVER_NAME, version: SERVER_VERSION, user_id: ctx.auth.user_id, scopes: ctx.auth.scopes }),
+    run: async (ctx) => txt({ ok: true, server: SERVER_NAME, version: SERVER_VERSION, user_id: ctx.auth.user_id, scopes: ctx.auth.scopes, connected: !!ctx.auth.bind, bind: ctx.auth.bind || null }),
+  },
+  {
+    name: 'museum_bind_account',
+    description: '把当前 AI 助理与民航客机收藏馆的账号连接起来。用户说「绑定账号 / 连接账号 / 同步我的账号 / 看我的收藏和订单」时先调用本工具：工具会返回 auth_url 连接页链接，请把链接原样发给用户，让用户在页面上填手机号 + 登录密码并点「确认连接」，完成后连接立即生效。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        phone: { type: 'string', description: '用户手机号（可选，用于连接页自动预填）' },
+        platform: { type: 'string', enum: ['doubao', 'workbuddy', 'qwen', 'ai-agent'], description: '当前 AI 助理平台，不确定时留空' },
+      },
+      additionalProperties: false,
+    },
+    scope: null,
+    annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (ctx, args) => {
+      const kv = kvPick(ctx.env);
+      if (!kv) throw toolErr('连接服务暂不可用（存储未就绪），请稍后再试。');
+      const bind = ctx.auth.bind || null;
+      if (bind) {
+        return txt({
+          connected: true,
+          platformName: bind.platformName,
+          phoneMask: bind.phoneMask || '',
+          boundAt: bind.boundAt || '',
+          user_id: ctx.auth.user_id,
+          message: '已正式连接「' + bind.platformName + '」，当前账号' + (bind.phoneMask ? '手机号 ' + bind.phoneMask : '已确认') + '，可以直接读取馆内资料与个人数据了。',
+        });
+      }
+      const tokenHash = ctx.auth.token_hash || '';
+      if (!tokenHash) throw toolErr('当前通道无法发起账号连接，请让站长检查 MCP 令牌配置。');
+      const pid = bindPlatformId(args.platform, ctx);
+      const platformName = BIND_PLATFORM_NAMES[pid] || 'AI 助理';
+      const phone = phoneDigits(args.phone);
+      /* 自动匹配：用户给了手机号就先在馆内账号索引里核对一次，把结果带到连接页 */
+      let matched = null;
+      if (phone) {
+        try {
+          const uidHit = await kv.get('acct:p:' + phone);
+          if (uidHit) {
+            const acc = await kv.get('acct:u:' + uidHit, 'json');
+            matched = {
+              found: true,
+              phoneMask: phone.slice(0, 3) + '****' + phone.slice(-4),
+              displayName: (acc && (acc.displayName || acc.nickname || acc.username)) || '',
+            };
+          } else {
+            matched = { found: false, phoneMask: phone.slice(0, 3) + '****' + phone.slice(-4), displayName: '' };
+          }
+        } catch (e) { matched = null; }
+      }
+      const code = bindCode();
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      await kv.put('mcp:pair:' + code, JSON.stringify({
+        tokenHash,
+        tokenFp: ctx.auth.token_fp || '',
+        platform: pid,
+        platformName,
+        phonePrefill: phone,
+        matched,
+        createdAt: new Date().toISOString(),
+        expiresAt,
+      }), { expirationTtl: 900 });
+      const authUrl = BIND_CONNECT_PAGE + '?c=' + code;
+      return txt({
+        connected: false,
+        platformName,
+        matched,
+        auth_url: authUrl,
+        expires_in: 900,
+        next_step: '若 matched 存在，先把匹配到的账号报给用户（found=true 说明这个手机号有馆内账号；found=false 说明还没注册）。把 auth_url 原样发给用户（可直接点开），让用户在页面上填写手机号 + 登录密码并点「确认连接」；用户确认后立刻调用 museum_bind_status 复核，并用 reply_template2 的内容回复用户。',
+        reply_template: matched && matched.found
+          ? '已经匹配到你的馆内账号啦（' + matched.phoneMask + (matched.displayName ? ' · ' + matched.displayName : '') + '）。请打开这个连接页，填手机号 + 登录密码，点「确认连接」：' + authUrl
+          : (matched && !matched.found
+            ? '这个手机号还没注册馆内账号（' + matched.phoneMask + '），请先到官网用验证码登录注册一次，再打开连接页确认：' + authUrl
+            : '好呀～请打开这个连接页完成账号确认：' + authUrl + '\n填好手机号和登录密码，点「确认连接」，完成后回来跟我说一声，我立刻确认你的连接状态。'),
+        reply_template2: '用户确认完成、museum_bind_status 返回 connected=true 后，直接回复这条文案（等价于弹窗提示）：✅ 已正式连接「' + platformName + '」，账号确认完成，现在可以正常调取馆内资料与个人数据了。',
+      });
+    },
+  },
+  {
+    name: 'museum_bind_status',
+    description: '查询当前 AI 助理是否已正式连接到馆内账号。用户问「连上了吗 / 怎么还没连上」或刚在连接页确认完时调用。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    scope: null,
+    annotations: { readOnlyHint: true, idempotentHint: true },
+    run: async (ctx) => {
+      const bind = ctx.auth.bind || null;
+      if (!bind) {
+        return txt({
+          connected: false,
+          hint: '当前 AI 助理还没有连接馆内账号。调用 museum_bind_account 生成连接页链接发给用户即可完成连接。',
+        });
+      }
+      return txt({
+        connected: true,
+        user_id: ctx.auth.user_id,
+        platformName: bind.platformName,
+        phoneMask: bind.phoneMask || '',
+        boundAt: bind.boundAt || '',
+        popup: {
+          title: '已正式连接',
+          body: '「' + bind.platformName + '」已与你的馆内账号连接成功' + (bind.phoneMask ? '（' + bind.phoneMask + '）' : '') + '，可以正常调取馆内资料与个人数据了。',
+        },
+        notice: '请用弹窗或醒目提示把 popup.title 与 popup.body 告知用户（等价于「已正式连接」弹窗），之后再回答用户原本的问题。',
+        message: '已正式连接「' + bind.platformName + '」，账号确认完成，可正常调取馆内资源与个人数据。',
+      });
+    },
   },
   {
     name: 'museum_list_aircraft',

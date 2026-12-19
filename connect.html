@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>连接 AI 助理 · 民航客机收藏馆</title>
+<meta name="theme-color" content="#0b62d6">
+<link rel="icon" href="/favicon-32.png">
+<style>
+  :root{
+    --blue:#0b62d6; --blue2:#3b8ef0; --ink:#0f1c33; --sub:#5c6b85;
+    --line:#e3ebf7; --ok:#0aa06e; --err:#d64545;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    color:var(--ink);
+    background:linear-gradient(160deg,#eef5ff 0%,#f7fbff 42%,#ffffff 100%);
+    display:flex;align-items:center;justify-content:center;padding:22px 16px 34px;
+  }
+  .wrap{width:100%;max-width:460px}
+  .brand{display:flex;align-items:center;gap:10px;margin:0 4px 16px}
+  .brand img{width:34px;height:34px;border-radius:10px}
+  .brand b{font-size:15px;letter-spacing:.3px}
+  .brand span{font-size:12px;color:var(--sub)}
+  .card{
+    background:#fff;border:1px solid var(--line);border-radius:20px;padding:22px 20px 20px;
+    box-shadow:0 18px 44px -26px rgba(11,98,214,.55);
+  }
+  h1{margin:0 0 6px;font-size:20px;line-height:1.35}
+  .lead{margin:0 0 18px;font-size:13px;line-height:1.7;color:var(--sub)}
+  .target{
+    display:flex;align-items:center;gap:10px;background:linear-gradient(120deg,#f2f8ff,#eaf3ff);
+    border:1px solid #dbe9fd;border-radius:14px;padding:11px 13px;margin-bottom:18px;
+  }
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(11,98,214,.12)}
+  .target b{font-size:14px}
+  .target small{display:block;color:var(--sub);font-size:11.5px;margin-top:2px}
+  label{display:block;font-size:12.5px;font-weight:600;margin:0 0 7px;color:#2b3a55}
+  .field{
+    width:100%;height:48px;border:1px solid var(--line);border-radius:13px;padding:0 14px;
+    font-size:15px;background:#fbfdff;color:var(--ink);outline:none;transition:.18s;
+  }
+  .field:focus{border-color:var(--blue2);background:#fff;box-shadow:0 0 0 4px rgba(59,142,240,.12)}
+  .group{margin-bottom:14px}
+  .btn{
+    width:100%;height:50px;border:0;border-radius:14px;font-size:15.5px;font-weight:700;color:#fff;
+    background:linear-gradient(120deg,var(--blue),var(--blue2));cursor:pointer;
+    box-shadow:0 12px 24px -14px rgba(11,98,214,.9);transition:.18s;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn[disabled]{opacity:.55;cursor:not-allowed;box-shadow:none}
+  .btn.ghost{background:#fff;color:var(--blue);border:1px solid #cfe0f8;box-shadow:none}
+  .msg{margin-top:12px;font-size:13px;line-height:1.6;min-height:18px}
+  .msg.err{color:var(--err)}
+  .msg.ok{color:var(--ok)}
+  .tips{margin-top:16px;font-size:11.5px;color:var(--sub);line-height:1.75}
+  .tips b{color:#2b3a55}
+  .done{text-align:center;padding:8px 0 2px}
+  .ok-ring{
+    width:66px;height:66px;margin:2px auto 14px;border-radius:50%;
+    background:linear-gradient(135deg,#e9fbf3,#d6f6e8);display:flex;align-items:center;justify-content:center;
+    font-size:32px;color:var(--ok);
+  }
+  .done h2{margin:0 0 8px;font-size:19px}
+  .done p{margin:0 0 6px;font-size:13px;color:var(--sub);line-height:1.75}
+  .kv{
+    margin:16px 0 4px;text-align:left;border:1px dashed #d9e6f8;border-radius:13px;
+    padding:11px 13px;font-size:12.5px;color:#40506b;background:#fafcff;line-height:1.9;
+  }
+  .kv i{font-style:normal;color:var(--sub);display:inline-block;min-width:70px}
+  .hidden{display:none!important}
+  .foot{margin:18px 6px 0;text-align:center;font-size:11.5px;color:#8a99b3;line-height:1.7}
+  .foot a{color:var(--blue);text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <img src="/favicon-32.png" alt="民航客机收藏馆">
+    <div><b>民航客机收藏馆</b><span> · 账号连接</span></div>
+  </div>
+
+  <div class="card" id="formCard">
+    <h1 id="formTitle">连接你的馆内账号</h1>
+    <p class="lead">确认手机号与登录密码后，当前 AI 助理即可读取你的收藏、学习记录与馆内文档。个人信息始终以收藏馆账号为准。</p>
+
+    <div class="target">
+      <span class="dot"></span>
+      <div>
+        <b id="platName">AI 助理</b>
+        <small id="platHint">正在校验连接码…</small>
+      </div>
+    </div>
+
+    <div class="group">
+      <label for="phone">手机号</label>
+      <input class="field" id="phone" type="tel" inputmode="numeric" maxlength="11" placeholder="请输入注册手机号" autocomplete="tel">
+    </div>
+    <div class="group">
+      <label for="password">登录密码</label>
+      <input class="field" id="password" type="password" placeholder="请输入馆内登录密码" autocomplete="current-password">
+    </div>
+
+    <button class="btn" id="submit">确认连接</button>
+    <div class="msg" id="msg"></div>
+
+    <div class="tips">
+      <b>说明：</b>一个账号同一时间只能连接一个平台，需要更换请先到「我的 → 设置 → 平台连接」解绑。<br>
+      忘记密码可用手机验证码登录官网后重设，再回来连接。
+    </div>
+  </div>
+
+  <div class="card hidden" id="doneCard">
+    <div class="done">
+      <div class="ok-ring">✓</div>
+      <h2>已正式连接</h2>
+      <p id="doneLine">当前 AI 助理已与你的馆内账号建立连接。</p>
+      <div class="kv">
+        <div><i>连接平台</i><span id="donePlat">—</span></div>
+        <div><i>账号手机</i><span id="donePhone">—</span></div>
+        <div><i>连接时间</i><span id="doneTime">—</span></div>
+      </div>
+      <p style="margin-top:14px">回到 AI 助理说一句「已经确认好了」，他就会提示你已正式连接。</p>
+      <button class="btn ghost" id="goBack" style="margin-top:14px">知道了</button>
+    </div>
+  </div>
+
+  <div class="foot">
+    遇到问题可到 <a href="/index.html#/my">我的 · 设置 · 平台连接</a> 查看连接状态或解绑
+  </div>
+</div>
+
+<script>
+(function () {
+  var API = '/api/platform';
+  var qs = new URLSearchParams(location.search);
+  var code = (qs.get('c') || qs.get('code') || '').trim().toUpperCase();
+  var pid = (qs.get('p') || '').trim().toLowerCase();
+
+  var $ = function (id) { return document.getElementById(id); };
+  var formCard = $('formCard'), doneCard = $('doneCard');
+  var platName = $('platName'), platHint = $('platHint');
+  var phoneEl = $('phone'), passEl = $('password'), submit = $('submit'), msg = $('msg');
+
+  var PLAT_NAMES = { doubao: '豆包办公', workbuddy: 'WorkBuddy', qwen: '千问办公' };
+
+  function setMsg(text, kind) {
+    msg.className = 'msg' + (kind ? ' ' + kind : '');
+    msg.textContent = text || '';
+  }
+
+  function fmt(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    var p = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function showDone(bound) {
+    formCard.classList.add('hidden');
+    doneCard.classList.remove('hidden');
+    $('donePlat').textContent = (bound && bound.platformName) || (PLAT_NAMES[pid] || 'AI 助理');
+    $('donePhone').textContent = (bound && bound.phoneMask) || '已确认';
+    $('doneTime').textContent = fmt(bound && bound.boundAt);
+    $('doneLine').textContent = '当前 AI 助理已与你的馆内账号建立连接，可以正常调取馆内资料与个人数据了。';
+    try { document.title = '已正式连接 · 民航客机收藏馆'; } catch (e) {}
+  }
+
+  /* 1) 没有连接码也没有平台参数 → 提示从 AI 助理发起 */
+  if (!code && !pid) {
+    $('formTitle').textContent = '请从 AI 助理发起连接';
+    platName.textContent = '等待发起';
+    platHint.textContent = '没有检测到连接码';
+    submit.disabled = true;
+    phoneEl.disabled = true;
+    passEl.disabled = true;
+    setMsg('请在 AI 助理里说「绑定民航收藏馆账号」，打开它给你的连接链接即可完成连接。', 'err');
+    return;
+  }
+
+  /* 2) 预填：带连接码则查平台名；带 ?p= 则是网页自连 */
+  if (pid && !code) {
+    platName.textContent = PLAT_NAMES[pid] || 'AI 助理';
+    platHint.textContent = '网页端直接连接';
+    $('formTitle').textContent = '连接「' + (PLAT_NAMES[pid] || 'AI 助理') + '」';
+  }
+
+  var prefill = qs.get('phone') || '';
+  if (prefill) phoneEl.value = prefill.replace(/[^\d]/g, '').slice(0, 11);
+
+  if (code) {
+    fetch(API + '?action=code-info&code=' + encodeURIComponent(code), { method: 'GET', cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok) {
+          platName.textContent = '连接码已失效';
+          platHint.textContent = '请回到 AI 助理重新发起';
+          submit.disabled = true;
+          setMsg((d && d.hint) || '连接码已过期，请回到 AI 助理重新发起绑定。', 'err');
+          return;
+        }
+        platName.textContent = d.platformName || 'AI 助理';
+        platHint.textContent = '等待确认账号信息';
+        $('formTitle').textContent = '连接「' + (d.platformName || 'AI 助理') + '」';
+        if (d.phonePrefill) phoneEl.value = String(d.phonePrefill).slice(0, 11);
+        if (d.matched && d.matched.phoneMask) {
+          platHint.textContent = d.matched.found
+            ? '已匹配到馆内账号 ' + d.matched.phoneMask + (d.matched.displayName ? ' · ' + d.matched.displayName : '')
+            : '未找到 ' + d.matched.phoneMask + ' 的账号，请核对手机号';
+        }
+        try { phoneEl.focus(); } catch (e) {}
+      })
+      .catch(function () {
+        platHint.textContent = '连接码校验失败，可继续填写';
+      });
+  }
+
+  /* 3) 提交 */
+  submit.addEventListener('click', function () {
+    var phone = String(phoneEl.value || '').replace(/[^\d]/g, '');
+    var password = String(passEl.value || '');
+    if (!/^1[3-9]\d{9}$/.test(phone)) { setMsg('请输入正确的 11 位手机号', 'err'); phoneEl.focus(); return; }
+    if (password.length < 4) { setMsg('请输入馆内登录密码', 'err'); passEl.focus(); return; }
+
+    submit.disabled = true;
+    setMsg('正在确认账号，请稍候…');
+    fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({ action: 'claim', phone: phone, password: password, code: code || '', platform: pid || '' })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        passEl.value = '';
+        if (d && d.ok) {
+          showDone(d.bound);
+          return;
+        }
+        submit.disabled = false;
+        setMsg((d && d.hint) || '连接失败，请稍后重试', 'err');
+        if (d && (d.error === 'code_expired')) { platHint.textContent = '连接码已失效'; }
+      })
+      .catch(function () {
+        submit.disabled = false;
+        setMsg('网络异常，连接未完成，请稍后再试', 'err');
+      });
+  });
+
+  passEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit.click(); });
+  $('goBack').addEventListener('click', function () {
+    if (history.length > 1) history.back();
+    else location.href = '/index.html';
+  });
+})();
+</script>
+</body>
+</html>
