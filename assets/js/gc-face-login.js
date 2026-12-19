@@ -1626,9 +1626,10 @@
     /* 按模板维度采集一帧帧特征：dim=128 用 face-api，dim=1024 用 Human，0 用默认通道 */
     function collect(dim) {
       var E = window.GCFaceEngine;
-      /* 128 维要走 face-api：先把模型加载完再开始计时，避免加载耗掉采集窗口 */
-      var warm = (dim === 128 && E && typeof E.detectDim === 'function')
-        ? E.detectDim(video, 128).catch(function () { return null; })
+      /* 预热：先把目标维度的模型跑一帧（128 走 face-api，1024 走 Human），
+         避免模型下载/初始化吃掉采集窗口，导致以为「没拍到脸」 */
+      var warm = (E && typeof E.detectDim === 'function' && (dim === 128 || dim === 1024))
+        ? E.detectDim(video, dim).catch(function () { return null; })
         : Promise.resolve(null);
       return warm.then(function (first) {
       return new Promise(function (resolve) {
@@ -1637,7 +1638,7 @@
         var t0 = Date.now();
         function step() {
           var el2 = Date.now() - t0;
-          if (el2 >= 3200 || (el2 >= 1100 && frames.length >= 8)) { resolve(frames); return; }
+          if (el2 >= 4200 || (el2 >= 1200 && frames.length >= 6)) { resolve(frames); return; }
           var task = (E && typeof E.detectDim === 'function') ? E.detectDim(video, dim) : E.detect(video);
           task.then(function (r) {
             if (r && r.descriptor) frames.push(r);

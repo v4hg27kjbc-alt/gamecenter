@@ -608,16 +608,17 @@
 
 /* ===== 2026-12-19 手动拍照 + 双图重合比对面板 ===== */
 .gcf-guide {
-  position: absolute; left: 50%; top: 50%; width: 58%; max-width: 260px;
+  position: absolute; left: 50%; top: 46%; width: 56%; max-width: 236px; max-height: 74%;
   aspect-ratio: 3 / 4; transform: translate(-50%, -50%);
   border: 2px dashed rgba(255,255,255,.62); border-radius: 46% 46% 44% 44% / 52% 52% 48% 48%;
   box-shadow: 0 0 0 9999px rgba(6, 12, 24, .18) inset;
   pointer-events: none; z-index: 4;
 }
 .gcf-guide::after {
-  content: "人脸放这里"; position: absolute; left: 50%; bottom: -22px;
-  transform: translateX(-50%); font-size: 12px; letter-spacing: .06em;
-  color: rgba(255,255,255,.82); white-space: nowrap;
+  content: "人脸放这里"; position: absolute; left: 50%; bottom: 2px;
+  transform: translateX(-50%); font-size: 11px; letter-spacing: .06em;
+  color: rgba(255,255,255,.88); white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0,0,0,.55);
 }
 .gcf-shutter {
   position: absolute; inset: 0; z-index: 8; pointer-events: none;
@@ -630,19 +631,21 @@
 
 .gcf-cmp { margin: 12px 0 2px; }
 .gcf-cmp-row {
-  display: flex; align-items: center; justify-content: center; gap: 10px;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; min-width: 0;
 }
 .gcf-cmp-cell {
-  position: relative; margin: 0; flex: 0 0 116px; width: 116px;
+  position: relative; margin: 0; flex: 0 1 auto; min-width: 0; width: 110px;
   border-radius: 14px; overflow: hidden; background: #0e1626;
   box-shadow: 0 6px 18px rgba(10, 20, 40, .16);
 }
 .gcf-cmp-cell img {
-  display: block; width: 100%; height: 148px; object-fit: cover;
+  display: block; width: 100%; height: 142px; object-fit: cover;
 }
 .gcf-cmp-cell figcaption {
-  font-size: 11px; line-height: 1.6; text-align: center; color: #5d6b82;
-  padding: 4px 0 5px; background: #f4f7fd;
+  font-size: 11px; line-height: 1.5; text-align: center;
+  color: var(--gc-text-dim); padding: 5px 2px 5px;
+  background: var(--gc-surface-2); white-space: nowrap;
 }
 .gcf-cmp-ghost {
   position: absolute; inset: 0; z-index: 2; pointer-events: none;
@@ -656,15 +659,20 @@
 }
 .gcf-cmp-mid {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  min-width: 72px;
+  flex: 0 0 auto; min-width: 62px; max-width: 84px; row-gap: 3px;
 }
 .gcf-cmp-pct {
-  font-size: 22px; font-weight: 800; letter-spacing: -.02em; color: #2b4a7d;
-  font-variant-numeric: tabular-nums;
+  font-size: 21px; font-weight: 800; letter-spacing: -.02em;
+  color: var(--gc-text-strong); line-height: 1.15;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.gcf-cmp-pass { font-size: 10px; color: #8794a8; margin-top: 2px; white-space: nowrap; }
+.gcf-cmp-pass {
+  font-size: 10px; line-height: 1.35; color: var(--gc-text-dim);
+  white-space: normal; text-align: center; word-break: keep-all;
+}
 .gcf-cmp-bar {
-  position: relative; height: 6px; border-radius: 999px; background: #e8eef8;
+  position: relative; height: 6px; border-radius: 999px;
+  background: var(--gc-surface-2);
   margin: 10px 4px 6px; overflow: hidden;
 }
 .gcf-cmp-bar i {
@@ -674,20 +682,26 @@
 }
 .gcf-cmp-bar b {
   position: absolute; top: -3px; bottom: -3px; width: 2px; left: 80%;
-  background: #9aa8bd; border-radius: 2px;
+  background: var(--gc-text-dim); border-radius: 2px;
 }
-.gcf-cmp-note { font-size: 12px; line-height: 1.6; color: #6b7a92; text-align: center; }
-.gcf-cmp.is-pass .gcf-cmp-pct { color: #18a05a; }
+.gcf-cmp-note {
+  font-size: 12px; line-height: 1.6; color: var(--gc-text-dim); text-align: center;
+}
+.gcf-cmp.is-pass .gcf-cmp-pct { color: var(--gc-ok-fg); }
 .gcf-cmp.is-pass .gcf-cmp-bar i { background: linear-gradient(90deg, #64d99a, #16a35c); }
-.gcf-cmp.is-pass .gcf-cmp-note { color: #14814a; }
-.gcf-cmp.is-fail .gcf-cmp-pct { color: #d24b4b; }
+.gcf-cmp.is-pass .gcf-cmp-note { color: var(--gc-ok-fg); }
+.gcf-cmp.is-fail .gcf-cmp-pct { color: var(--gc-danger-fg); }
 .gcf-cmp.is-fail .gcf-cmp-bar i { background: linear-gradient(90deg, #ffa27a, #d9534f); }
-.gcf-cmp.is-fail .gcf-cmp-note { color: #c14545; }
+.gcf-cmp.is-fail .gcf-cmp-note { color: var(--gc-danger-fg); }
 
-@media (max-width: 360px) {
-  .gcf-cmp-cell { flex-basis: 96px; width: 96px; }
-  .gcf-cmp-cell img { height: 126px; }
-  .gcf-cmp-pct { font-size: 19px; }
+@media (max-width: 380px) {
+  .gcf-cmp-row { gap: 6px; }
+  .gcf-cmp-cell { width: 92px; }
+  .gcf-cmp-cell img { height: 120px; }
+  .gcf-cmp-cell figcaption { font-size: 10px; }
+  .gcf-cmp-mid { min-width: 54px; max-width: 68px; }
+  .gcf-cmp-pct { font-size: 18px; }
+  .gcf-cmp-pass { font-size: 9.5px; }
 }
 
 /* 扫脸未绑定人脸时，把「验证码登录并绑定」提到显眼位置 */

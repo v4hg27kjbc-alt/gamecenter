@@ -1100,12 +1100,23 @@ export async function onRequest(context) {
         engine: spec.label
       }, 401);
     }
-    const needStrong = spec.strong;   // 1:N 只认强一致，避免认错人
-    if (best < needStrong) {
+    /* 1:N 放行策略（两档，避免"库里只有本人一张脸却永远扫不过"）：
+       ① 强一致：best ≥ spec.strong，直接认；
+       ② 常规一致：best ≥ spec.threshold，且明显优于第二张脸（差距 ≥ spec.margin）也认；
+       两条都不满足才拒绝，拒绝时给可操作提示。 */
+    const needStrong = spec.strong;
+    const rivalGap = second < 0 ? 1 : best - second;
+    const strongHit = best >= needStrong;
+    const normalHit = best >= spec.threshold && rivalGap >= spec.margin;
+    if (!strongHit && !normalHit) {
+      const pctNow = pctOf(best, spec);
+      const lowQuality = best >= spec.sane;
       return json({
         ok: false,
         error: 'face_mismatch',
-        hint: '这台设备还没登记过人脸，本次比对重合度 ' + pctOf(best, spec) + '%，未达到 ' + pctOf(needStrong, spec) + '% 的强一致线。请正对镜头重拍一张，或用手机号验证码登录一次，之后这台设备就能直接扫脸了',
+        hint: lowQuality
+          ? '重合度 ' + pctNow + '%，还没到通过线 80%。请正对镜头、光线亮一点，点「拍一张照片」再扫一次'
+          : '这张照片和已绑定的人脸差得比较远（重合度 ' + pctNow + '%）。可能不是同一张脸，或光线太暗、角度太偏；请正对镜头重拍一张，也可以先用手机号验证码登录一次，之后这台设备就能直接扫脸了',
         score: Number(best.toFixed(4)),
         threshold: spec.threshold,
         passPercent: spec.passPercent,
@@ -1113,7 +1124,7 @@ export async function onRequest(context) {
         engine: spec.label
       }, 401);
     }
-    if (second >= 0 && (best - second) < 0.06) {
+    if (second >= 0 && rivalGap < spec.margin) {
       return json({ ok: false, error: 'face_ambiguous', hint: '有多个已绑定人脸都和这张照片很像，无法可靠确认身份，请改用手机号验证码登录', score: Number(best.toFixed(4)), second: Number(second.toFixed(4)) }, 401);
     }
 
