@@ -1670,7 +1670,7 @@
         ua: navigator.userAgent
       };
       return api('login', payload).then(function (r) {
-        if (r && !r.ok && (r.error === 'device_unknown' || r.error === 'device_mismatch')) {
+        if (r && !r.ok && (r.error === 'device_unknown' || r.error === 'device_mismatch' || r.error === 'face_empty')) {
           return api('login-faceid', {
             descriptor: avg,
             descriptors: descs.slice(0, 5),
@@ -1726,7 +1726,9 @@
             takeShot();
             return compare(descs).then(function (r) {
               if (r && !r.ok && r.error === 'face_dim_mismatch' && depth < 1) {
-                return runShoot(altDim(dim), depth + 1);
+                /* 后台告知了库里模板真实维度时按它重拍，省掉盲试 */
+                var want = (r.dims && r.dims.length) ? r.dims[0] : altDim(dim);
+                return runShoot(want, depth + 1);
               }
               return r;
             });
@@ -1763,7 +1765,12 @@
         shootBtn.textContent = '重拍一张';
         tipRow.className = 'gcf-tip err';
         tipRow.textContent = (r && r.hint) || ('重合度 ' + pct + '%，低于 ' + PASS + '%，请正对镜头重拍一张');
-        bubble.textContent = '这张没通过，请重拍一张';
+        if (r && r.error === 'no_face') {
+          bubble.textContent = '还没有绑定人脸，先登录一次绑一下';
+          if (altBtn) { altBtn.textContent = '去用手机号验证码登录并绑定人脸'; altBtn.classList.add('is-em'); }
+        } else {
+          bubble.textContent = '这张没通过，请重拍一张';
+        }
       }).catch(function (err) {
         busy = false;
         shootBtn.disabled = false;

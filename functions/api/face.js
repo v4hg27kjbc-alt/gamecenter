@@ -850,10 +850,23 @@ export async function onRequest(context) {
 
     const spec = descSpec(frames[0].length);       // 阈值按特征维度分支
     let best = -1, second = -1, bestFace = null;
+    const tplDims = [];                            // 库里模板的真实维度（供前端换引擎重拍）
     for (const f of faces) {
+      for (const t of templatesOf(f)) if (tplDims.indexOf(t.length) < 0) tplDims.push(t.length);
       const s = bestScoreAgainstFace(f, frames);
       if (s > best) { second = best; best = s; bestFace = f; }
       else if (s > second) { second = s; }
+    }
+
+    /* 有 active 人脸但模板解不出来：当作「没绑好」，引导重绑，而不是报维度不一致 */
+    if (best < 0 && !tplDims.length) {
+      return json({
+        ok: false,
+        error: 'face_empty',
+        hint: '这台设备绑定的账号还没有可用的人脸模板。请用手机号验证码登录，在「我的」里拍一张照片重新绑定人脸',
+        dim: frames[0].length,
+        engine: spec.label
+      }, 401);
     }
 
     /* 维度不兼容：本次特征维度与全部历史模板都不同（引擎换代），直接提示重新录入而不是误判为不匹配 */
@@ -861,10 +874,11 @@ export async function onRequest(context) {
       return json({
         ok: false,
         error: 'face_dim_mismatch',
-        hint: '识别引擎已升级为更高精度模型，历史人脸模板需要重新采集一次：请用手机号验证码登录后在「我的」里重新绑定人脸',
+        hint: '识别引擎维度和已绑定的人脸不一致，正在自动换一种引擎重试…',
         dim: frames[0].length,
+        dims: tplDims,
         engine: spec.label,
-        logout: true
+        logout: false
       }, 401);
     }
 
@@ -1010,18 +1024,42 @@ export async function onRequest(context) {
     }
 
     let best = -1, second = -1, bestFace = null, bestUid = '';
+    let scanned = 0;                 // 实际参与比对的「有效人脸」数量
+    let tplDims = [];                // 库里模板的维度分布
     for (const uid of uids) {
       const rec = await readFaceUser(kv, uid);
       for (const f of rec.faces) {
         if (!f || f.status !== 'active') continue;
+        const tpl = templatesOf(f);
+        if (!tpl.length) continue;
+        scanned++;
+        for (const t of tpl) if (tplDims.indexOf(t.length) < 0) tplDims.push(t.length);
         const s = bestScoreAgainstFace(f, frames);
         if (s > best) { second = best; best = s; bestFace = f; bestUid = uid; }
         else if (s > second) { second = s; }
       }
     }
 
+    /* 一个人脸模板都没有：不是维度问题，别拿维度提示误导用户去「重绑」 */
+    if (!scanned) {
+      return json({
+        ok: false,
+        error: 'no_face',
+        hint: '目前还没有账号在这台机器上绑定过人脸。请点下面的「用手机号验证码登录」登录一次，然后在「我的」里拍一张照片绑定人脸，之后就能直接扫脸登录了',
+        bound: 0
+      }, 404);
+    }
+
+    /* 有模板但和本次特征维度全都不一致：把库里真实维度回给前端，由前端换引擎重拍 */
     if (best < 0) {
-      return json({ ok: false, error: 'face_dim_mismatch', hint: '识别引擎维度与已绑定模板不一致，请用手机号验证码登录后在「我的」里重新拍一张绑定人脸', dim: frames[0].length, engine: spec.label }, 401);
+      return json({
+        ok: false,
+        error: 'face_dim_mismatch',
+        hint: '识别引擎维度和已绑定的人脸不一致，正在自动换一种引擎重试…',
+        dim: frames[0].length,
+        dims: tplDims,
+        engine: spec.label
+      }, 401);
     }
     const needStrong = spec.strong;   // 1:N 只认强一致，避免认错人
     if (best < needStrong) {

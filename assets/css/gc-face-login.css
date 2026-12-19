@@ -689,3 +689,16 @@
   .gcf-cmp-cell img { height: 126px; }
   .gcf-cmp-pct { font-size: 19px; }
 }
+
+/* 扫脸未绑定人脸时，把「验证码登录并绑定」提到显眼位置 */
+.gcf-btn.ghost.is-em {
+  border-color: #2f6bff;
+  color: #2f6bff;
+  background: rgba(47, 107, 255, .08);
+  font-weight: 600;
+  animation: gcfEmPulse 1.8s ease-in-out infinite;
+}
+@keyframes gcfEmPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(47, 107, 255, .28); }
+  50% { box-shadow: 0 0 0 6px rgba(47, 107, 255, 0); }
+}
