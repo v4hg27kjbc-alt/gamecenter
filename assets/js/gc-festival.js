@@ -140,8 +140,15 @@
   }
 
   function paintIntro(cfg) {
+    if (!cfg.intro.plane) return null;
     var host = document.getElementById('gcLogoIntro');
-    if (!host || !cfg.intro.plane) return null;
+    var selfMade = false;
+    if (!host) {
+      // 线上站点开场 logo 层往往已播放完并移除：自建全屏圣诞开场，保证一定能看到
+      host = el('div', 'gc-xmas-intro-fs');
+      (document.body || document.documentElement).appendChild(host);
+      selfMade = true;
+    }
     if (host.querySelector('.gc-xmas-sky')) return host;
     var sky = el('div', 'gc-xmas-sky');
     var plane = el('div', 'gc-xmas-plane');
@@ -155,6 +162,13 @@
     }
     host.appendChild(sky);
     if (cfg.intro.snow) snowOn(18);
+    if (selfMade) {
+      var keep = Math.max(2200, cfg.intro.durationMs || 4200);
+      setTimeout(function () {
+        host.classList.add('gc-xmas-fs-out');
+        setTimeout(function () { if (host.parentNode) host.parentNode.removeChild(host); }, 560);
+      }, keep);
+    }
     return host;
   }
 
@@ -702,7 +716,10 @@
   }
 
   /* ---------- 主流程 ---------- */
+  var booted = false;
   function boot() {
+    if (booted) return;
+    booted = true;
     getJSON('/api/festival').then(function (raw) {
       if (!raw || !raw.ok) return;
       if (!raw.active) return;         // 总开关关闭 / 不在有效期：不做任何改动
@@ -742,10 +759,19 @@
     });
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
-  } else {
+  // 立即启动：脚本以 async 抢先执行，body 未就绪时短暂轮询，避免被首屏慢资源拖到 DCL 之后
+  if (document.body) {
     boot();
+  } else {
+    var bootTries = 0;
+    var bootTimer = setInterval(function () {
+      bootTries++;
+      if (document.body || bootTries > 200) {
+        clearInterval(bootTimer);
+        if (document.body) boot();
+      }
+    }, 100);
+    document.addEventListener('DOMContentLoaded', function () { clearInterval(bootTimer); boot(); });
   }
 
   // 供其它脚本（如个人中心重绘）调用

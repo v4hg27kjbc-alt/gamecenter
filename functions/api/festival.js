@@ -72,7 +72,7 @@ export const DEFAULT_CONFIG = {
     shuffle: true,
     shuffleLabel: '换一批',
     maxPool: 10,
-    ids: [26, 2, 3, 8]
+    ids: [1, 2, 3, 5, 6, 7, 8, 26, 9, 10]
   },
   banner: {
     on: true,

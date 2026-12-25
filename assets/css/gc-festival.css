@@ -39,7 +39,7 @@
 }
 
 /* ---------- 2. 开场动画：圣诞涂装飞机 ---------- */
-#gcLogoIntro .gc-xmas-sky {
+.gc-xmas-intro-fs .gc-xmas-sky, #gcLogoIntro .gc-xmas-sky {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -541,3 +541,15 @@
     animation: none !important;
   }
 }
+
+/* 自建全屏开场（站点 logo 开场层已移除时的兜底） */
+.gc-xmas-intro-fs {
+  position: fixed;
+  inset: 0;
+  z-index: 99960;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 18%, #1b2b4a 0%, #0b1220 62%, #05080e 100%);
+  opacity: 1;
+  transition: opacity .5s ease;
+}
+.gc-xmas-intro-fs.gc-xmas-fs-out { opacity: 0; }
