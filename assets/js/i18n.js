@@ -5666,11 +5666,21 @@ window.setLang = function(lang) {
 
 // ===== Hero Banner 轮播 =====
 function initHeroBanner() {
-  const heroIds = [26, 2, 3, 8]; // 747-8, 787-9, A350-900, A330-300
-  const heroAircraft = heroIds.map(function(id) {
-    return aircrafts.find(function(a) { return a.id === id; });
-  }).filter(Boolean);
+  // 机型池：默认四架（747-8 / 787-9 / A350-900 / A330-300）；
+  // 后台节日总控可覆盖（最多 10 架），并提供「换一批」随机切换（见 window.gcHeroApplyIds）。
+  const DEFAULT_HERO_IDS = [26, 2, 3, 8];
+  const bootIds = (Array.isArray(window.__gcHeroIds) && window.__gcHeroIds.length)
+    ? window.__gcHeroIds.slice(0, 10)
+    : DEFAULT_HERO_IDS;
 
+  function resolveHeroAircraft(ids) {
+    return (ids || []).map(function(id) {
+      return aircrafts.find(function(a) { return a.id === id; });
+    }).filter(Boolean);
+  }
+
+  let heroAircraft = resolveHeroAircraft(bootIds);
+  if (heroAircraft.length === 0) heroAircraft = resolveHeroAircraft(DEFAULT_HERO_IDS);
   if (heroAircraft.length === 0) return;
 
   const banner = document.getElementById('heroBanner');
@@ -5682,38 +5692,50 @@ function initHeroBanner() {
   let autoTimer = null;
   const INTERVAL = 4000;
 
-  // Build slides
-  heroAircraft.forEach(function(a, i) {
-    const slide = document.createElement('div');
-    slide.className = 'hero-slide' + (i === 0 ? ' active' : '');
-    slide.innerHTML =
-      '<div class="hero-bg" style="background-image:url(' + proxyUrl(a.image) + ')"></div>' +
-      '<div class="hero-content">' +
-        '<div class="hero-text">' +
-          '<h2>' + t(a.name) + '</h2>' +
-          '<div class="hero-manufacturer">' + (a.code.split(' ')[0] || '') + ' · ' + a.country + '</div>' +
-          '<div class="hero-desc">' + t(a.desc) + '</div>' +
-        '</div>' +
-        '<div class="hero-image">' +
-          '<img src="' + proxyUrl(a.image) + '" alt="' + t(a.name) + '" onerror="this.style.display=\'none\'">' +
-        '</div>' +
-      '</div>';
-    slide.addEventListener('click', function() { openDetail(a.id); });
-    banner.insertBefore(slide, dotsContainer);
+  let slides = [];
+  let dots = [];
 
-    // Dot
-    const dot = document.createElement('button');
-    dot.className = 'hero-dot' + (i === 0 ? ' active' : '');
-    dot.setAttribute('aria-label', t(a.name));
-    dot.addEventListener('click', function(e) {
-      e.stopPropagation();
-      goToSlide(i);
+  // 按机型列表重建 slides / dots（首次渲染与「换一批」复用同一套逻辑）
+  function buildSlides(list) {
+    Array.prototype.forEach.call(banner.querySelectorAll('.hero-slide'), function(s) {
+      if (s.parentNode) s.parentNode.removeChild(s);
     });
-    dotsContainer.appendChild(dot);
-  });
+    dotsContainer.innerHTML = '';
+    currentIndex = 0;
 
-  const slides = banner.querySelectorAll('.hero-slide');
-  const dots = dotsContainer.querySelectorAll('.hero-dot');
+    list.forEach(function(a, i) {
+      const slide = document.createElement('div');
+      slide.className = 'hero-slide' + (i === 0 ? ' active' : '');
+      slide.innerHTML =
+        '<div class="hero-bg" style="background-image:url(' + proxyUrl(a.image) + ')"></div>' +
+        '<div class="hero-content">' +
+          '<div class="hero-text">' +
+            '<h2>' + t(a.name) + '</h2>' +
+            '<div class="hero-manufacturer">' + (a.code.split(' ')[0] || '') + ' · ' + a.country + '</div>' +
+            '<div class="hero-desc">' + t(a.desc) + '</div>' +
+          '</div>' +
+          '<div class="hero-image">' +
+            '<img src="' + proxyUrl(a.image) + '" alt="' + t(a.name) + '" onerror="this.style.display=\'none\'">' +
+          '</div>' +
+        '</div>';
+      slide.addEventListener('click', function() { openDetail(a.id); });
+      banner.insertBefore(slide, dotsContainer);
+
+      // Dot
+      const dot = document.createElement('button');
+      dot.className = 'hero-dot' + (i === 0 ? ' active' : '');
+      dot.setAttribute('aria-label', t(a.name));
+      dot.addEventListener('click', function(e) {
+        e.stopPropagation();
+        goToSlide(i);
+      });
+      dotsContainer.appendChild(dot);
+    });
+
+    slides = Array.prototype.slice.call(banner.querySelectorAll('.hero-slide'));
+    dots = Array.prototype.slice.call(dotsContainer.querySelectorAll('.hero-dot'));
+    resetTimer();
+  }
 
   function goToSlide(index) {
     slides.forEach(function(s) { s.classList.remove('active'); });
@@ -5764,6 +5786,20 @@ function initHeroBanner() {
     }
   });
 
+  // 供后台节日总控调用：用新的机型池重建首屏轮播（「换一批」）
+  window.gcHeroApplyIds = function(ids) {
+    const next = resolveHeroAircraft((ids || []).slice(0, 10));
+    if (next.length === 0) return false;
+    const sig = function(list) {
+      return list.map(function(a) { return a.id; }).join(',');
+    };
+    if (sig(next) === sig(heroAircraft)) return false;
+    heroAircraft = next;
+    buildSlides(next);
+    return true;
+  };
+
+  buildSlides(heroAircraft);
   startTimer();
 }
 

@@ -1,0 +1,757 @@
+/* ===== 节日主题总控 · /assets/js/gc-festival.js =====
+ * 一个后台开关牵动全部节日逻辑：
+ *   ① 开场动画圣诞涂装飞机 + 雪花 + 彩带
+ *   ② 开场结束后的「圣诞快乐」弹窗（可爱圣诞树动画 + 弹窗轮回）
+ *   ③ 背景音乐（WebAudio 合成《平安夜飞行曲》，全程可开关、记忆状态）
+ *   ④ 登录用户圣诞花环头像道具（期限内自动领取，可佩戴 / 取下）
+ *   ⑤ 首屏轮播「换一批」（后台最多配置 10 个机型轮换池）
+ *   ⑥ 顶部节日横幅
+ *
+ * 配置来源：GET /api/festival（公开只读）。master 关闭或不在有效期 → 本文件不产生任何视觉改动。
+ * 所有文案、时长、音乐音量、机型池、横幅内容均由后台面板控制，配置保存即生效（前端 no-store 拉取）。
+ */
+(function () {
+  'use strict';
+  if (window.__gcFestivalLoaded) return;
+  window.__gcFestivalLoaded = true;
+
+  var CFG = null;
+  var LS_MUSIC = 'gc_xmas_music_on';
+  var LS_POPUP_IDX = 'gc_xmas_popup_idx';
+  var SS_POPUP = 'gc_xmas_popup_shown';
+  var SS_BANNER = 'gc_xmas_banner_off';
+  var TK = 'gc_acct_token';
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+  function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
+  function el(tag, cls, html) {
+    var d = document.createElement(tag);
+    if (cls) d.className = cls;
+    if (html !== undefined) d.innerHTML = html;
+    return d;
+  }
+  function getJSON(url, opt) {
+    return fetch(url, Object.assign({ credentials: 'same-origin', cache: 'no-store' }, opt || {}))
+      .then(function (r) { return r.json(); })
+      .catch(function () { return null; });
+  }
+
+  /* ---------- 轻提示 ---------- */
+  var toastEl = null, toastTimer = null;
+  function toast(msg) {
+    if (!msg) return;
+    if (!toastEl) {
+      toastEl = el('div', 'gc-xmas-toast');
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = msg;
+    toastEl.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, 2400);
+  }
+
+  /* ---------- 雪花层 ---------- */
+  var snowEl = null, snowTimer = null;
+  function snowOn(count) {
+    if (snowEl) { snowEl.classList.add('on'); return; }
+    snowEl = el('div', 'gc-xmas-snow');
+    var n = count || 26;
+    for (var i = 0; i < n; i++) {
+      var f = el('div', 'gc-xmas-flake' + (i % 4 === 0 ? ' sq' : ''));
+      var size = 4 + Math.round(Math.random() * 6);
+      f.style.width = size + 'px';
+      f.style.height = size + 'px';
+      f.style.left = Math.round(Math.random() * 100) + '%';
+      f.style.animationDuration = (7 + Math.random() * 8).toFixed(1) + 's';
+      f.style.animationDelay = (-Math.random() * 9).toFixed(1) + 's';
+      f.style.setProperty('--gcx-drift', Math.round(-70 + Math.random() * 150) + 'px');
+      f.style.opacity = (0.5 + Math.random() * 0.5).toFixed(2);
+      snowEl.appendChild(f);
+    }
+    document.body.appendChild(snowEl);
+    // 强制重排后开启淡入
+    void snowEl.offsetWidth;
+    snowEl.classList.add('on');
+  }
+  function snowOff(delay) {
+    if (!snowEl) return;
+    snowTimer = setTimeout(function () {
+      if (!snowEl) return;
+      snowEl.classList.remove('on');
+    }, delay === undefined ? 1200 : delay);
+  }
+
+  /* ---------- 圣诞涂装飞机（内联 SVG） ---------- */
+  function planeSVG(livery) {
+    var body = livery === 'green' ? '#1f8f63' : (livery === 'gold' ? '#c9962f' : '#e2404f');
+    var wing = livery === 'green' ? '#177552' : (livery === 'gold' ? '#a97b20' : '#c02f3f');
+    return '' +
+      '<svg viewBox="0 0 250 118" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '  <defs>' +
+      '    <linearGradient id="gcxBody" x1="0" y1="0" x2="0" y2="1">' +
+      '      <stop offset="0" stop-color="#ffffff" stop-opacity=".55"/>' +
+      '      <stop offset=".28" stop-color="' + body + '"/>' +
+      '      <stop offset="1" stop-color="' + wing + '"/>' +
+      '    </linearGradient>' +
+      '  </defs>' +
+      // 拖尾雪线
+      '  <path class="gcx-tail" d="M2 80 C 26 74, 40 86, 58 80" fill="none" stroke="#cfeaff" stroke-width="3" stroke-linecap="round" opacity=".85"/>' +
+      // 尾翼
+      '  <path d="M62 54 L 42 16 L 66 14 L 84 50 Z" fill="' + wing + '"/>' +
+      // 机翼
+      '  <path d="M104 72 L 74 104 L 96 104 L 134 74 Z" fill="' + wing + '" opacity=".95"/>' +
+      // 机身
+      '  <path d="M56 66 C 78 42, 154 34, 202 44 C 214 46.5, 218 54, 212 61 C 204 70, 152 79, 98 81 C 76 82, 60 76, 56 66 Z" fill="url(#gcxBody)"/>' +
+      // 白色饰条 + 金线
+      '  <path d="M64 60 C 96 46, 156 42, 202 50" fill="none" stroke="#fff6e2" stroke-width="3.4" opacity=".92" stroke-linecap="round"/>' +
+      '  <path d="M62 69 C 96 60, 158 56, 206 60" fill="none" stroke="#ffd782" stroke-width="1.6" opacity=".85" stroke-linecap="round"/>' +
+      // 舷窗
+      '  <g fill="#0e2233" opacity=".55">' +
+      '    <circle cx="104" cy="60" r="2.1"/><circle cx="116" cy="58.6" r="2.1"/><circle cx="128" cy="57.4" r="2.1"/>' +
+      '    <circle cx="140" cy="56.4" r="2.1"/><circle cx="152" cy="55.6" r="2.1"/><circle cx="164" cy="55.2" r="2.1"/>' +
+      '  </g>' +
+      // 驾驶舱
+      '  <path d="M196 47 C 205 47.5, 212 51, 214 56 L 200 57.5 C 196 55, 194 51, 196 47 Z" fill="#dcefff" opacity=".85"/>' +
+      // 圣诞帽（戴在机头）
+      '  <path d="M199 43 C 206 33, 220 27, 231 30 L 232 39 C 219 37, 208 40, 202 47 Z" fill="#e8354a"/>' +
+      '  <path d="M228 28.5 C 233 27, 237 30, 236 34 C 235 38, 230 39, 228 36 Z" fill="#fff4e3"/>' +
+      '  <rect x="196" y="41.5" width="10" height="4.6" rx="2.3" fill="#fff4e3"/>' +
+      // 机身雪花装饰
+      '  <g stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity=".95">' +
+      '    <g transform="translate(88,62)"><path d="M0 -5V5"/><path d="M-4.3 -2.5L4.3 2.5"/><path d="M-4.3 2.5L4.3 -2.5"/></g>' +
+      '    <g transform="translate(78,70) scale(.8)"><path d="M0 -5V5"/><path d="M-4.3 -2.5L4.3 2.5"/><path d="M-4.3 2.5L4.3 -2.5"/></g>' +
+      '    <g transform="translate(176,52) scale(.75)"><path d="M0 -5V5"/><path d="M-4.3 -2.5L4.3 2.5"/><path d="M-4.3 2.5L4.3 -2.5"/></g>' +
+      '  </g>' +
+      // 松枝 + 灯串
+      '  <path d="M92 47 C 120 40, 158 38, 186 42" fill="none" stroke="#1f9e6b" stroke-width="2.4" stroke-linecap="round" opacity=".95"/>' +
+      '  <g>' +
+      '    <circle class="gcx-blink" cx="98" cy="46" r="2.2" fill="#ffe07a" style="animation-delay:0s"/>' +
+      '    <circle class="gcx-blink" cx="116" cy="42.6" r="2.2" fill="#ff8f9c" style="animation-delay:.18s"/>' +
+      '    <circle class="gcx-blink" cx="134" cy="40.6" r="2.2" fill="#9fe6ff" style="animation-delay:.36s"/>' +
+      '    <circle class="gcx-blink" cx="152" cy="39.6" r="2.2" fill="#ffe07a" style="animation-delay:.54s"/>' +
+      '    <circle class="gcx-blink" cx="170" cy="40.2" r="2.2" fill="#b5f0a8" style="animation-delay:.72s"/>' +
+      '  </g>' +
+      // 小礼物挂饰
+      '  <rect x="150" y="76" width="10" height="9" rx="2" fill="#e8354a"/>' +
+      '  <rect x="152.4" y="76" width="2.4" height="9" fill="#ffe9b0"/>' +
+      '</svg>';
+  }
+
+  function paintIntro(cfg) {
+    var host = document.getElementById('gcLogoIntro');
+    if (!host || !cfg.intro.plane) return null;
+    if (host.querySelector('.gc-xmas-sky')) return host;
+    var sky = el('div', 'gc-xmas-sky');
+    var plane = el('div', 'gc-xmas-plane');
+    plane.style.animationDuration = Math.max(1.8, (cfg.intro.durationMs || 4200) / 1000 * 0.82).toFixed(2) + 's';
+    plane.innerHTML = planeSVG(cfg.intro.livery);
+    sky.appendChild(plane);
+    if (cfg.intro.caption) {
+      var rb = el('div', 'gc-xmas-ribbon');
+      rb.innerHTML = '<span>❄</span><span>' + esc(cfg.intro.caption) + '</span><span>❄</span>';
+      sky.appendChild(rb);
+    }
+    host.appendChild(sky);
+    if (cfg.intro.snow) snowOn(18);
+    return host;
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  /* ================= 音乐引擎（WebAudio 合成，无需外部音频文件） ================= */
+  var Music = (function () {
+    var ctx = null, master = null, playing = false, timer = null, started = false;
+    var NOTE = {
+      'C4': 261.63, 'D4': 293.66, 'E4': 329.63, 'F4': 349.23, 'G4': 392.00, 'A4': 440.00, 'B4': 493.88,
+      'C5': 523.25, 'D5': 587.33, 'E5': 659.25, 'G5': 783.99
+    };
+    // 《Jingle Bells》主句（轻快版）
+    var MELODY = [
+      ['E4', 1], ['E4', 1], ['E4', 2],
+      ['E4', 1], ['E4', 1], ['E4', 2],
+      ['E4', 1], ['G4', 1], ['C4', 1.5], ['D4', .5], ['E4', 4],
+      ['F4', 1], ['F4', 1], ['F4', 1.5], ['F4', .5],
+      ['F4', 1], ['E4', 1], ['E4', 1], ['E4', .5], ['E4', .5],
+      ['E4', 1], ['D4', 1], ['D4', 1], ['E4', 1], ['D4', 2], ['G4', 2]
+    ];
+    var BPM = 108;
+
+    function ensureCtx() {
+      if (ctx) return ctx;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ctx = new AC(); } catch (e) { ctx = null; }
+      if (!ctx) return null;
+      master = ctx.createGain();
+      master.gain.value = 0;
+      master.connect(ctx.destination);
+      return ctx;
+    }
+
+    function note(freq, at, dur) {
+      if (!ctx) return;
+      var g = ctx.createGain();
+      g.connect(master);
+      var o1 = ctx.createOscillator();
+      o1.type = 'triangle';
+      o1.frequency.value = freq;
+      var o2 = ctx.createOscillator();
+      o2.type = 'sine';
+      o2.frequency.value = freq * 2;
+      var g2 = ctx.createGain();
+      g2.gain.value = 0.18;
+      o2.connect(g2);
+      g2.connect(g);
+      o1.connect(g);
+      var peak = 0.24;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(peak, at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + Math.max(0.12, dur));
+      o1.start(at); o2.start(at);
+      o1.stop(at + dur + 0.05); o2.stop(at + dur + 0.05);
+    }
+
+    function scheduleLoop() {
+      if (!playing || !ctx) return;
+      var beat = 60 / BPM;
+      var t = ctx.currentTime + 0.08;
+      for (var i = 0; i < MELODY.length; i++) {
+        var name = MELODY[i][0];
+        var len = MELODY[i][1] * beat;
+        var f = NOTE[name] || 330;
+        note(f, t, len * 0.94);
+        t += len;
+      }
+      var waitMs = Math.max(400, (t - ctx.currentTime - 0.25) * 1000);
+      timer = setTimeout(scheduleLoop, waitMs);
+    }
+
+    function fade(to, ms) {
+      if (!master || !ctx) return;
+      var now = ctx.currentTime;
+      try {
+        master.gain.cancelScheduledValues(now);
+        master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), now);
+        master.gain.linearRampToValueAtTime(Math.max(0.0001, to), now + ms / 1000);
+      } catch (e) {}
+    }
+
+    function start(vol) {
+      if (!window.__gcFestivalMusicUrl) {
+        if (!ensureCtx()) return false;
+        if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
+        var v = typeof vol === 'number' ? vol : 0.32;
+        v = Math.min(0.85, Math.max(0.02, v));
+        playing = true;
+        started = true;
+        fade(v, 700);
+        clearTimeout(timer);
+        scheduleLoop();
+        return true;
+      }
+      return false;
+    }
+
+    function stop() {
+      playing = false;
+      clearTimeout(timer);
+      if (master && ctx) fade(0.0001, 400);
+      return true;
+    }
+
+    return {
+      start: start,
+      stop: stop,
+      isPlaying: function () { return playing; },
+      ctxReady: function () { return !!ctx; },
+      resume: function () { if (ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} } }
+    };
+  })();
+
+  /* 外部音频源支持：后台把 source 设为 url 并填地址时，用 <audio> 播放 */
+  var extAudio = null;
+  function extPlay(cfg) {
+    if (!cfg.music.url) return false;
+    if (!extAudio) {
+      extAudio = new Audio();
+      extAudio.loop = true;
+      extAudio.preload = 'auto';
+      extAudio.crossOrigin = 'anonymous';
+      extAudio.src = cfg.music.url;
+      extAudio.volume = Math.min(1, Math.max(0, cfg.music.volume || 0.32));
+    }
+    try {
+      var p = extAudio.play();
+      if (p && p.catch) p.catch(function () {});
+      return true;
+    } catch (e) { return false; }
+  }
+  function extStop() {
+    if (extAudio) { try { extAudio.pause(); } catch (e) {} }
+  }
+
+  var musicBtn = null;
+  function paintMusic(cfg) {
+    if (!cfg.music.on) return;
+    if (musicBtn) return;
+    musicBtn = el('button', 'gc-xmas-music');
+    musicBtn.type = 'button';
+    musicBtn.innerHTML = '<span class="gcx-eq"><i></i><i></i><i></i></span><span class="gcx-label">' + esc(cfg.music.title || '圣诞音乐') + '</span>';
+    musicBtn.setAttribute('aria-label', '开关背景音乐');
+    document.body.appendChild(musicBtn);
+    musicBtn.addEventListener('click', function () {
+      if (Music.isPlaying() || (extAudio && !extAudio.paused)) {
+        Music.stop(); extStop();
+        setMusicUI(false);
+        lsSet(LS_MUSIC, '0');
+      } else {
+        turnMusicOn(cfg);
+        lsSet(LS_MUSIC, '1');
+      }
+    });
+  }
+  function setMusicUI(on) {
+    if (!musicBtn) return;
+    musicBtn.classList.toggle('playing', !!on);
+    var label = musicBtn.querySelector('.gcx-label');
+    if (label) label.textContent = (on ? '' : '') + (CFG && CFG.music && CFG.music.title ? CFG.music.title : '圣诞音乐');
+  }
+  function turnMusicOn(cfg) {
+    var useUrl = cfg.music.source === 'url' && cfg.music.url;
+    var ok = useUrl ? extPlay(cfg) : Music.start(cfg.music.volume);
+    setMusicUI(!!ok);
+    return ok;
+  }
+  function turnMusicOff() {
+    Music.stop(); extStop(); setMusicUI(false);
+  }
+
+  /* 浏览期间持续播放：首屏无手势时浏览器会拦截，绑定首次交互再启动 */
+  function armMusicAutoStart(cfg) {
+    if (!cfg.music.on || !cfg.music.autoplay) return;
+    var remembered = lsGet(LS_MUSIC);
+    if (remembered === '0') { setMusicUI(false); return; }
+    var fired = false;
+    function once() {
+      if (fired) return;
+      fired = true;
+      if (lsGet(LS_MUSIC) === '0') return;
+      turnMusicOn(cfg);
+    }
+    // 先尝试直接启动（部分浏览器允许）
+    setTimeout(function () {
+      if (!turnMusicOn(cfg)) {
+        ['pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(function (ev) {
+          document.addEventListener(ev, once, { once: true, passive: true });
+        });
+      }
+    }, 600);
+  }
+
+  /* ---------- 弹窗 ---------- */
+  function pickPopupItem(cfg) {
+    var list = (cfg.popup.rotation || []).filter(function (x) { return x && x.enabled; });
+    if (!list.length) return { title: cfg.popup.title, sub: cfg.popup.sub, badge: cfg.popup.badge, ctaText: '', ctaHref: '' };
+    if (!cfg.popup.rotate) return list[0];
+    var idx = parseInt(lsGet(LS_POPUP_IDX) || '0', 10);
+    if (!isFinite(idx) || idx < 0) idx = 0;
+    var item = list[idx % list.length];
+    lsSet(LS_POPUP_IDX, String((idx + 1) % list.length));
+    return item;
+  }
+
+  // 站内已有全屏遮罩（公告、研究报告等运营弹窗）时不抢占，等它关掉再弹
+  function blockingOverlay() {
+    var kids = (document.body && document.body.children) ? document.body.children : [];
+    var vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+    for (var i = 0; i < kids.length; i++) {
+      var n = kids[i];
+      if (!n || !n.className || String(n.className).indexOf('gc-xmas') >= 0) continue;
+      var cs = null;
+      try { cs = window.getComputedStyle(n); } catch (e) { continue; }
+      if (!cs || cs.display === 'none' || cs.visibility === 'hidden') continue;
+      if (cs.pointerEvents === 'none') continue;            // 纯装饰层不算遮挡
+      var op = parseFloat(cs.opacity);
+      if (isFinite(op) && op < 0.2) continue;               // 透明未激活的遮罩层不算遮挡
+      if (cs.position !== 'fixed') continue;
+      var z = parseInt(cs.zIndex, 10);
+      if (!isFinite(z) || z < 5000) continue;
+      var r = n.getBoundingClientRect ? n.getBoundingClientRect() : null;
+      if (!r || r.width < vw * 0.9 || r.height < vh * 0.9) continue;
+      return n;
+    }
+    return null;
+  }
+
+  function showPopup(cfg, tries) {
+    tries = tries || 0;
+    if (!cfg.popup.on) return;
+    if (ssGet(SS_POPUP) === '1') return;   // 同一会话只弹一次
+    if (blockingOverlay() && tries < 4) {  // 让位给站内其它运营弹窗，最多等 3.2 秒，随后照常弹出
+      setTimeout(function () { showPopup(cfg, tries + 1); }, 800);
+      return;
+    }
+    ssSet(SS_POPUP, '1');
+
+    var item = pickPopupItem(cfg);
+    var mask = el('div', 'gc-xmas-mask');
+    var card = el('div', 'gc-xmas-card');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', item.title || '圣诞快乐');
+
+    var html = '';
+    if (item.badge) html += '<div class="gc-xmas-badge">' + esc(item.badge) + '</div>';
+    html += '<h2 class="gc-xmas-title">' + esc(item.title || '圣诞快乐') + '</h2>';
+    if (item.sub) html += '<p class="gc-xmas-sub">' + esc(item.sub) + '</p>';
+
+    if (cfg.popup.tree) {
+      html += '' +
+        '<div class="gc-xmas-tree" aria-hidden="true">' +
+        '  <svg class="gcx-star" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.6l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 16.9 5.9 20.2l1.4-6.8L2.2 8.7l6.9-.8z"/></svg>' +
+        '  <div class="gcx-tree-body">' +
+        '    <div class="gcx-tier t3"></div>' +
+        '    <div class="gcx-tier t2"></div>' +
+        '    <div class="gcx-tier t1"></div>' +
+        '  </div>' +
+        '  <div class="gcx-trunk"></div>' +
+        '  <div class="gcx-ground"></div>' +
+        '  <div class="gcx-orn" style="left:52px;top:86px;background:#ff8f9c;box-shadow:0 0 8px #ff8f9c"></div>' +
+        '  <div class="gcx-orn" style="right:54px;top:96px;background:#9fe6ff;box-shadow:0 0 8px #9fe6ff;animation-delay:.3s"></div>' +
+        '  <div class="gcx-orn" style="left:50%;top:64px;background:#ffe07a;box-shadow:0 0 8px #ffe07a;animation-delay:.6s"></div>' +
+        '  <div class="gcx-orn" style="left:64px;bottom:44px;background:#b5f0a8;box-shadow:0 0 8px #b5f0a8;animation-delay:.9s"></div>' +
+        '  <div class="gcx-gift g1"></div>' +
+        '  <div class="gcx-gift g2"></div>' +
+        '</div>';
+    }
+
+    html += '<div class="gc-xmas-actions">';
+    html += '<button class="gc-xmas-btn primary" data-act="main">' + esc(item.ctaText || '圣诞快乐') + '</button>';
+    html += '<button class="gc-xmas-btn ghost" data-act="later">先随便逛逛</button>';
+    html += '</div>';
+    html += '<div class="gc-xmas-foot">民航客机收藏馆 · 节日限定</div>';
+    card.innerHTML = html;
+
+    var closeBtn = el('button', 'gc-xmas-close', '✕');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', '关闭');
+    card.appendChild(closeBtn);
+
+    mask.appendChild(card);
+    document.body.appendChild(mask);
+    if (cfg.intro.snow) snowOn(20);
+
+    function close() {
+      mask.classList.add('gc-xmas-out');
+      setTimeout(function () { if (mask.parentNode) mask.parentNode.removeChild(mask); }, 320);
+      document.removeEventListener('keydown', onKey);
+      snowOff(600);
+    }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+    closeBtn.addEventListener('click', close);
+    mask.addEventListener('click', function (e) { if (e.target === mask) close(); });
+
+    card.querySelector('[data-act="later"]').addEventListener('click', close);
+    card.querySelector('[data-act="main"]').addEventListener('click', function () {
+      close();
+      if (item.ctaHref) {
+        var href = String(item.ctaHref);
+        if (href === 'prop') claimPropAndShow();
+        else if (/^https?:\/\//i.test(href)) window.open(href, '_blank', 'noopener');
+        else if (href.charAt(0) === '#') {
+          var t = document.querySelector(href);
+          if (t && t.scrollIntoView) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else window.location.href = href;
+      } else {
+        claimPropAndShow();
+      }
+    });
+  }
+
+  /* ---------- 头像圣诞花环道具 ---------- */
+  var propState = { active: false, owned: false, wear: false, name: '', style: 'wreath' };
+  var propChip = null, propKeepTimer = null;
+
+  function paintRing() {
+    var img = document.getElementById('gcPfAvatar');
+    if (!img) return false;
+    var host = img.parentNode;
+    if (!host) return false;
+    if (host.querySelector('.gc-xmas-ring')) { host.classList.add('gc-xmas-ring-host'); return true; }
+    try {
+      var cs = window.getComputedStyle(host);
+      if (cs.position === 'static') host.style.position = 'relative';
+    } catch (e) {}
+    host.classList.add('gc-xmas-ring-host');
+    var ring = el('span', 'gc-xmas-ring');
+    var b1 = el('span', 'gcx-bell b1', '★');
+    var b2 = el('span', 'gcx-bell b2', '✦');
+    var b3 = el('span', 'gcx-bell b3', '✦');
+    ring.appendChild(b1); ring.appendChild(b2); ring.appendChild(b3);
+    host.appendChild(ring);
+    return true;
+  }
+  function clearRing() {
+    var rings = document.querySelectorAll('.gc-xmas-ring');
+    for (var i = 0; i < rings.length; i++) {
+      if (rings[i].parentNode) rings[i].parentNode.removeChild(rings[i]);
+    }
+  }
+  function paintChip() {
+    if (!propState.owned) return;
+    if (propChip && propChip.parentNode) return;
+    var host = document.getElementById('gcAcctProfile') || document.querySelector('.gc-pf-head');
+    if (!host) return;
+    propChip = el('button', 'gc-xmas-shuffle');
+    propChip.type = 'button';
+    propChip.style.position = 'static';
+    propChip.style.marginTop = '6px';
+    propChip.title = '圣诞限定头像道具';
+    propChip.addEventListener('click', function () {
+      var next = !propState.wear;
+      propApi({ action: next ? 'wear' : 'takeoff' }, function (res) {
+        if (res && res.ok) {
+          propState.wear = !!(res.prop && res.prop.wear);
+          applyWear();
+          toast(propState.wear ? '已佩戴「' + propState.name + '」花环' : '已取下花环');
+        } else {
+          toast((res && (res.hint || res.error)) || '操作失败，请稍后再试');
+        }
+      });
+    });
+    var anchor = document.getElementById('gcPfBadge');
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(propChip, anchor.nextSibling);
+    else host.appendChild(propChip);
+    paintChipLabel();
+  }
+  function paintChipLabel() {
+    if (!propChip) return;
+    propChip.innerHTML = '<span>🎄</span><span>' + esc(propState.name || '圣诞花环') + (propState.wear ? ' · 佩戴中' : ' · 已取下') + '</span>';
+  }
+  function applyWear() {
+    if (propState.owned && propState.wear) paintRing();
+    else clearRing();
+    paintChipLabel();
+  }
+
+  function propApi(body, cb) {
+    var tok = lsGet(TK);
+    if (!tok) { if (cb) cb(null); return; }
+    getJSON('/api/festival-prop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-gc-token': tok },
+      body: JSON.stringify(Object.assign({ token: tok }, body || {}))
+    }).then(function (res) { if (cb) cb(res); });
+  }
+
+  function loadProp(cfg) {
+    if (!cfg.prop.on) return;
+    var tok = lsGet(TK);
+    if (!tok) return;   // 未登录：不显示道具
+    getJSON('/api/festival-prop', { headers: { 'x-gc-token': tok } }).then(function (res) {
+      if (!res || !res.ok) return;
+      propState.active = !!res.active;
+      propState.name = (res.prop && res.prop.name) || cfg.prop.name;
+      propState.style = (res.prop && res.prop.style) || cfg.prop.style;
+      propState.owned = !!(res.prop && res.prop.owned);
+      propState.wear = !!(res.prop && res.prop.wear);
+
+      if (!propState.active) {
+        // 活动关闭或过期：收掉花环，避免残留
+        clearRing();
+        return;
+      }
+      if (!propState.owned) {
+        // 期限内首次进入自动发放
+        propApi({ action: 'claim' }, function (r2) {
+          if (r2 && r2.ok && r2.prop) {
+            propState.owned = !!r2.prop.owned;
+            propState.wear = !!r2.prop.wear;
+            applyWear();
+            paintChip();
+            toast('圣诞限定「' + propState.name + '」已到账，已装饰在你的头像上');
+          }
+        });
+      } else {
+        applyWear();
+        paintChip();
+      }
+      // 个人中心可能异步渲染，兜底保持挂载
+      if (propKeepTimer) clearInterval(propKeepTimer);
+      var tries = 0;
+      propKeepTimer = setInterval(function () {
+        tries++;
+        if (propState.owned && propState.wear) paintRing();
+        if (propState.owned) paintChip();
+        if (tries > 40) clearInterval(propKeepTimer);
+      }, 1500);
+    });
+  }
+
+  function claimPropAndShow() {
+    var tok = lsGet(TK);
+    if (!tok) { toast('登录后即可领取圣诞花环道具'); return; }
+    propApi({ action: 'claim' }, function (res) {
+      if (res && res.ok && res.prop) {
+        propState.owned = !!res.prop.owned;
+        propState.wear = !!res.prop.wear;
+        propState.active = true;
+        applyWear();
+        paintChip();
+        toast('已领取「' + propState.name + '」，看看你的头像吧');
+        var img = document.getElementById('gcPfAvatar');
+        if (img && img.scrollIntoView) img.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        toast((res && (res.hint || res.error)) || '暂时无法领取');
+      }
+    });
+  }
+
+  /* ---------- 顶部节日横幅 ---------- */
+  function paintBanner(cfg) {
+    if (!cfg.banner || !cfg.banner.on) return;
+    if (ssGet(SS_BANNER) === '1') return;
+    var list = (cfg.banner.items || []).filter(function (x) { return x && x.enabled; });
+    if (!list.length) return;
+    var it = list[0];
+    if (document.querySelector('.gc-xmas-banner')) return;
+    var bar = el('div', 'gc-xmas-banner');
+    var inner = '<span class="gcx-bn-ic">🎄</span><span class="gcx-bn-t">' + esc(it.title) + '</span>';
+    if (it.sub) inner += '<span class="gcx-bn-s">' + esc(it.sub) + '</span>';
+    if (it.href) inner += '<a href="' + esc(it.href) + '">查看</a>';
+    bar.innerHTML = inner;
+    var x = el('button', 'gcx-bn-x', '✕');
+    x.type = 'button';
+    x.setAttribute('aria-label', '关闭横幅');
+    x.addEventListener('click', function () {
+      ssSet(SS_BANNER, '1');
+      bar.style.display = 'none';
+    });
+    bar.appendChild(x);
+    var host = document.querySelector('.app-container') || document.body;
+    host.insertBefore(bar, host.firstChild);
+  }
+
+  /* ---------- 首屏「换一批」 ---------- */
+  function shufflePool(pool, n) {
+    var arr = pool.slice();
+    for (var i = arr.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    return arr.slice(0, Math.max(1, Math.min(n, arr.length)));
+  }
+
+  function paintShuffle(cfg) {
+    if (!cfg.hero || !cfg.hero.on || !cfg.hero.shuffle) return;
+    var host = document.getElementById('heroBanner');
+    if (!host) return;
+    if (host.querySelector('.gc-xmas-shuffle')) return;
+    var btn = el('button', 'gc-xmas-shuffle');
+    btn.type = 'button';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg><span>' + esc(cfg.hero.shuffleLabel || '换一批') + '</span>';
+    btn.addEventListener('click', function () {
+      if (typeof window.gcHeroApplyIds !== 'function') {
+        toast('首屏还在加载，稍后再试一次');
+        return;
+      }
+      var pool = (cfg.hero.ids || []).slice(0, cfg.hero.maxPool || 10);
+      if (pool.length < 2) { toast('后台机型池不足，请再添加几个机型'); return; }
+      var picked = shufflePool(pool, Math.min(4, pool.length));
+      var ok = window.gcHeroApplyIds(picked);
+      var tries = 0;
+      while (ok === false && tries < 6 && pool.length > 4) {
+        tries++;
+        picked = shufflePool(pool, Math.min(4, pool.length));
+        ok = window.gcHeroApplyIds(picked);
+      }
+      if (ok === false) { toast('机型池还不够多，去后台再加几个机型就有新一批啦'); return; }
+      btn.classList.add('spin');
+      setTimeout(function () { btn.classList.remove('spin'); }, 620);
+      toast('已换一批 · ' + picked.length + ' 架机型');
+    });
+    host.appendChild(btn);
+  }
+
+  /* ---------- 开场结束后启动弹窗 ---------- */
+  function afterIntro(cfg) {
+    var intro = document.getElementById('gcLogoIntro');
+    var launched = false;
+    function fire() {
+      if (launched) return;
+      launched = true;
+      setTimeout(function () { showPopup(cfg); }, 420);
+    }
+    if (!intro) { fire(); return; }
+    var mo = new MutationObserver(function () {
+      if (!document.getElementById('gcLogoIntro')) {
+        mo.disconnect();
+        fire();
+      }
+    });
+    try { mo.observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+    // 兜底：用户设置「不再显示开场」或动画异常时，按配置时长后也弹
+    var wait = Math.max(1200, (cfg.intro.durationMs || 4200) + 1500);
+    setTimeout(fire, wait);
+  }
+
+  /* ---------- 主流程 ---------- */
+  function boot() {
+    getJSON('/api/festival').then(function (raw) {
+      if (!raw || !raw.ok) return;
+      if (!raw.active) return;         // 总开关关闭 / 不在有效期：不做任何改动
+      // 兼容两种返回结构：顶层平铺，或 { ok, active, config: {...} } 嵌套
+      var cfg = (raw.config && typeof raw.config === 'object') ? raw.config : raw;
+      if (!cfg) return;
+      if (cfg.master === false) return; // 双保险：总开关关闭时一律不动
+      CFG = cfg;
+
+      // ① 首屏机型池：尽早注入，并在轮播已初始化时重渲染
+      if (cfg.hero && cfg.hero.on && cfg.hero.ids && cfg.hero.ids.length) {
+        window.__gcHeroIds = cfg.hero.ids.slice(0, cfg.hero.maxPool || 10);
+        if (typeof window.gcHeroApplyIds === 'function') {
+          try { window.gcHeroApplyIds(window.__gcHeroIds); } catch (e) {}
+        }
+      }
+
+      // ② 开场涂装飞机
+      if (cfg.intro && cfg.intro.on) paintIntro(cfg);
+      else if (cfg.intro && cfg.intro.snow) snowOn(14);
+
+      // ③ 音乐
+      if (cfg.music && cfg.music.on) {
+        paintMusic(cfg);
+        armMusicAutoStart(cfg);
+      }
+
+      // ④ 横幅 + 换一批
+      paintBanner(cfg);
+      paintShuffle(cfg);
+
+      // ⑤ 头像道具
+      if (cfg.prop && cfg.prop.on) loadProp(cfg);
+
+      // ⑥ 开场结束 → 弹窗
+      if (cfg.popup && cfg.popup.on) afterIntro(cfg);
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+
+  // 供其它脚本（如个人中心重绘）调用
+  window.gcFestival = {
+    refreshProp: function () { if (CFG && CFG.prop) loadProp(CFG); },
+    claimProp: claimPropAndShow,
+    toast: toast
+  };
+})();

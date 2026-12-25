@@ -1,0 +1,543 @@
+/* ===== 节日主题（圣诞）统一皮肤 · /assets/css/gc-festival.css =====
+ * 由 /assets/js/gc-festival.js 按后台 /api/festival 配置决定是否启用。
+ * 全部视觉均为纯 CSS / 内联 SVG 绘制，不依赖外部图片资源，离线也可渲染。
+ * 命名统一 gc-xmas-*，避免与主站既有样式冲突。
+ */
+
+/* ---------- 1. 雪花层 ---------- */
+.gc-xmas-snow {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 99960;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity .8s ease;
+}
+.gc-xmas-snow.on { opacity: 1; }
+.gc-xmas-flake {
+  position: absolute;
+  top: -12vh;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #fff 0%, #dff3ff 55%, rgba(198, 230, 255, .15) 100%);
+  box-shadow: 0 0 6px rgba(190, 226, 255, .85);
+  animation-name: gcXmasFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+.gc-xmas-flake.sq {
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+@keyframes gcXmasFall {
+  0%   { transform: translate3d(0, -12vh, 0) rotate(0deg); opacity: 0; }
+  8%   { opacity: .95; }
+  100% { transform: translate3d(var(--gcx-drift, 40px), 112vh, 0) rotate(320deg); opacity: .25; }
+}
+
+/* ---------- 2. 开场动画：圣诞涂装飞机 ---------- */
+#gcLogoIntro .gc-xmas-sky {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 6;
+}
+.gc-xmas-plane {
+  position: absolute;
+  top: 20%;
+  left: -46%;
+  width: clamp(180px, 42vw, 300px);
+  filter: drop-shadow(0 10px 18px rgba(255, 90, 110, .35));
+  animation: gcXmasFly 3.2s cubic-bezier(.42, 0, .32, 1) forwards;
+  will-change: transform;
+}
+.gc-xmas-plane svg { display: block; width: 100%; height: auto; overflow: visible; }
+@keyframes gcXmasFly {
+  0%   { transform: translate3d(0, 26px, 0) rotate(-6deg); opacity: 0; }
+  12%  { opacity: 1; }
+  50%  { transform: translate3d(74vw, -10px, 0) rotate(2deg); }
+  100% { transform: translate3d(150vw, 18px, 0) rotate(-3deg); opacity: .9; }
+}
+.gc-xmas-plane .gcx-tail {
+  stroke-dasharray: 10 12;
+  animation: gcxTail 0.9s linear infinite;
+}
+@keyframes gcxTail { to { stroke-dashoffset: -44; } }
+.gc-xmas-plane .gcx-blink { animation: gcxBlink 1.15s ease-in-out infinite; }
+@keyframes gcxBlink { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+
+/* 开场文字彩带 */
+.gc-xmas-ribbon {
+  position: absolute;
+  left: 50%;
+  bottom: 16%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  letter-spacing: .16em;
+  color: #fff6e8;
+  background: linear-gradient(120deg, rgba(214, 40, 57, .92), rgba(27, 133, 88, .92));
+  border: 1px solid rgba(255, 235, 200, .55);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .35), inset 0 0 12px rgba(255, 226, 160, .35);
+  animation: gcxRibbon 1s cubic-bezier(.2, .9, .3, 1.2) .55s both;
+  white-space: nowrap;
+}
+@keyframes gcxRibbon {
+  from { opacity: 0; transform: translateX(-50%) translateY(14px) scale(.92); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+
+/* ---------- 3. 圣诞快乐弹窗 ---------- */
+.gc-xmas-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 99975;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 12, 26, .74);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  animation: gcxFade .32s ease both;
+}
+.gc-xmas-mask.gc-xmas-out { animation: gcxFadeOut .3s ease both; }
+@keyframes gcxFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes gcxFadeOut { from { opacity: 1; } to { opacity: 0; } }
+
+.gc-xmas-card {
+  position: relative;
+  width: min(392px, 94vw);
+  max-height: 88vh;
+  overflow: hidden auto;
+  border-radius: 26px;
+  padding: 20px 22px 18px;
+  text-align: center;
+  color: #f4f8ff;
+  background:
+    radial-gradient(120% 90% at 50% -10%, rgba(255, 214, 150, .28) 0%, rgba(255, 214, 150, 0) 55%),
+    linear-gradient(165deg, #0c1a33 0%, #10233d 46%, #0a2a22 100%);
+  border: 1px solid rgba(255, 224, 168, .32);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .14);
+  animation: gcxCardIn .5s cubic-bezier(.2, .9, .3, 1.15) both;
+}
+@keyframes gcxCardIn {
+  from { opacity: 0; transform: translateY(22px) scale(.94); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.gc-xmas-card::after {
+  content: "";
+  position: absolute;
+  inset: -40% -60% auto auto;
+  width: 200px;
+  height: 200px;
+  background: radial-gradient(circle, rgba(255, 208, 128, .22), transparent 70%);
+  pointer-events: none;
+}
+.gc-xmas-badge {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: .22em;
+  color: #ffe6b0;
+  border: 1px solid rgba(255, 214, 140, .45);
+  background: rgba(255, 200, 120, .1);
+}
+.gc-xmas-title {
+  margin: 2px 0 6px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  background: linear-gradient(100deg, #ffe9b8, #fff, #ffd8d8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 6px 24px rgba(255, 190, 120, .25);
+}
+.gc-xmas-sub {
+  margin: 0 auto 12px;
+  max-width: 290px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgba(226, 238, 255, .82);
+}
+
+/* 圣诞树 */
+.gc-xmas-tree {
+  position: relative;
+  width: 168px;
+  height: 176px;
+  margin: 4px auto 10px;
+  filter: drop-shadow(0 12px 20px rgba(0, 0, 0, .45));
+}
+.gcx-tree-body {
+  position: absolute;
+  inset: 12px 0 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+.gcx-tier {
+  position: relative;
+  width: 0;
+  height: 0;
+  border-left-style: solid;
+  border-left-color: transparent;
+  border-right-style: solid;
+  border-right-color: transparent;
+  border-bottom-style: solid;
+  border-bottom-color: #1c8d5f;
+  border-radius: 6px;
+  transform-origin: bottom center;
+  animation: gcxTierGrow .55s cubic-bezier(.2, .9, .3, 1.2) both;
+}
+.gcx-tier.t1 { border-left-width: 42px; border-right-width: 42px; border-bottom-width: 62px; border-bottom-color: #1c8d5f; animation-delay: .1s; }
+.gcx-tier.t2 { border-left-width: 33px; border-right-width: 33px; border-bottom-width: 54px; border-bottom-color: #199c66; margin-bottom: -30px; animation-delay: .22s; }
+.gcx-tier.t3 { border-left-width: 24px; border-right-width: 24px; border-bottom-width: 46px; border-bottom-color: #21ae74; margin-bottom: -26px; animation-delay: .34s; }
+@keyframes gcxTierGrow {
+  from { opacity: 0; transform: scale(.5); }
+  to   { opacity: 1; transform: scale(1); }
+}
+.gcx-tier::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 26% 74%, rgba(255, 235, 170, .9) 0 1.6px, transparent 2px),
+    radial-gradient(circle at 68% 62%, rgba(255, 150, 160, .95) 0 1.8px, transparent 2.2px),
+    radial-gradient(circle at 46% 88%, rgba(150, 220, 255, .95) 0 1.6px, transparent 2px),
+    radial-gradient(circle at 58% 34%, rgba(255, 230, 150, .95) 0 1.8px, transparent 2.2px);
+  animation: gcxTwinkle 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes gcxTwinkle { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+
+.gcx-star {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  transform: translateX(-50%);
+  color: #ffd766;
+  filter: drop-shadow(0 0 8px rgba(255, 205, 90, .9));
+  animation: gcxStar 2s ease-in-out infinite;
+}
+@keyframes gcxStar {
+  0%, 100% { transform: translateX(-50%) scale(.92) rotate(-6deg); opacity: .82; }
+  50%      { transform: translateX(-50%) scale(1.12) rotate(6deg); opacity: 1; }
+}
+.gcx-orn {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  animation: gcxOrnBob 1.9s ease-in-out infinite;
+}
+@keyframes gcxOrnBob {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-3px); }
+}
+.gcx-trunk {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  width: 14px;
+  height: 18px;
+  transform: translateX(-50%);
+  border-radius: 3px;
+  background: linear-gradient(180deg, #8a5a2b, #5d3a19);
+}
+.gcx-ground {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: 120px;
+  height: 14px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, .34), rgba(255, 255, 255, 0) 70%);
+}
+.gcx-gift {
+  position: absolute;
+  bottom: 8px;
+  width: 22px;
+  height: 20px;
+  border-radius: 4px;
+  animation: gcxOrnBob 2.3s ease-in-out infinite;
+}
+.gcx-gift::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  width: 4px;
+  height: 24px;
+  transform: translateX(-50%);
+  background: rgba(255, 232, 170, .95);
+  border-radius: 2px;
+}
+.gcx-gift.g1 { left: 6px; background: linear-gradient(160deg, #d93a4b, #a5202f); }
+.gcx-gift.g2 { right: 8px; background: linear-gradient(160deg, #2f7fd0, #1c5590); animation-delay: .3s; }
+
+/* 弹窗按钮 */
+.gc-xmas-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.gc-xmas-btn {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: 13px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  transition: transform .16s ease, filter .16s ease, box-shadow .16s ease;
+}
+.gc-xmas-btn:active { transform: scale(.98); }
+.gc-xmas-btn.primary {
+  color: #3a1b06;
+  background: linear-gradient(120deg, #ffd88a, #ffb85c 55%, #ffc978);
+  box-shadow: 0 10px 24px rgba(255, 176, 84, .3), inset 0 1px 0 rgba(255, 255, 255, .6);
+}
+.gc-xmas-btn.primary:hover { filter: brightness(1.05); box-shadow: 0 12px 28px rgba(255, 176, 84, .42); }
+.gc-xmas-btn.ghost {
+  color: rgba(232, 242, 255, .9);
+  background: rgba(255, 255, 255, .08);
+  border: 1px solid rgba(255, 255, 255, .18);
+}
+.gc-xmas-btn.ghost:hover { background: rgba(255, 255, 255, .14); }
+.gc-xmas-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  color: rgba(235, 244, 255, .78);
+  background: rgba(255, 255, 255, .09);
+  font-size: 15px;
+  line-height: 1;
+  transition: background .16s ease, transform .16s ease;
+}
+.gc-xmas-close:hover { background: rgba(255, 255, 255, .2); transform: rotate(90deg); }
+.gc-xmas-foot {
+  margin-top: 10px;
+  font-size: 11px;
+  color: rgba(206, 222, 245, .55);
+}
+
+/* ---------- 4. 背景音乐开关（胶囊，非圆钮） ---------- */
+.gc-xmas-music {
+  position: fixed;
+  right: 16px;
+  bottom: 18px;
+  z-index: 99990;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 13px 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 226, 172, .38);
+  background: linear-gradient(120deg, rgba(16, 34, 58, .88), rgba(12, 48, 40, .88));
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #ffeccd;
+  font-size: 12px;
+  letter-spacing: .04em;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .32);
+  transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+}
+.gc-xmas-music:hover { transform: translateY(-1px); box-shadow: 0 12px 26px rgba(0, 0, 0, .4); border-color: rgba(255, 226, 172, .62); }
+.gc-xmas-music .gcx-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.gc-xmas-music .gcx-eq i {
+  display: block;
+  width: 2px;
+  height: 4px;
+  border-radius: 1px;
+  background: #ffd98b;
+  transition: height .2s ease;
+}
+.gc-xmas-music.playing .gcx-eq i { animation: gcxEq .9s ease-in-out infinite; }
+.gc-xmas-music.playing .gcx-eq i:nth-child(2) { animation-delay: .18s; }
+.gc-xmas-music.playing .gcx-eq i:nth-child(3) { animation-delay: .34s; }
+@keyframes gcxEq { 0%, 100% { height: 3px; } 50% { height: 11px; } }
+.gc-xmas-music .gcx-label { white-space: nowrap; }
+.gc-xmas-music.playing { border-color: rgba(255, 226, 172, .7); }
+
+@media (max-width: 620px) {
+  .gc-xmas-music { right: 12px; bottom: 14px; height: 32px; padding: 0 11px 0 9px; font-size: 11px; }
+}
+
+/* ---------- 5. 头像圣诞花环道具 ---------- */
+.gc-xmas-ring-host { position: relative; display: inline-block; }
+.gc-xmas-ring {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 3;
+  background:
+    conic-gradient(from 0deg, #2f9e6b 0 12%, #d94a58 12% 25%, #ffd66e 25% 30%, #2f9e6b 30% 45%, #d94a58 45% 58%, #2f9e6b 58% 74%, #ffd66e 74% 79%, #d94a58 79% 92%, #2f9e6b 92% 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4.5px));
+  animation: gcxRingSpin 9s linear infinite;
+  filter: drop-shadow(0 0 6px rgba(255, 190, 120, .55));
+}
+.gc-xmas-ring::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 10px rgba(255, 210, 140, .5);
+}
+.gc-xmas-ring .gcx-bell {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  font-size: 11px;
+  line-height: 13px;
+  text-align: center;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .4));
+  animation: gcxBellSwing 2.2s ease-in-out infinite;
+}
+.gc-xmas-ring .gcx-bell.b1 { top: -6px; left: 50%; margin-left: -6px; }
+.gc-xmas-ring .gcx-bell.b2 { bottom: 1px; right: -4px; animation-delay: .5s; }
+.gc-xmas-ring .gcx-bell.b3 { bottom: 1px; left: -4px; animation-delay: 1s; }
+@keyframes gcxRingSpin { to { transform: rotate(360deg); } }
+@keyframes gcxBellSwing {
+  0%, 100% { transform: rotate(-12deg); }
+  50%      { transform: rotate(12deg); }
+}
+/* 花环转动但铃铛不跟着转：铃铛单独反向抵消 */
+.gc-xmas-ring .gcx-bell { animation: gcxBellSwing 2.2s ease-in-out infinite, gcxRingSpinBack 9s linear infinite; }
+@keyframes gcxRingSpinBack { to { transform: rotate(-360deg); } }
+
+/* ---------- 6. 顶部节日横幅 ---------- */
+.gc-xmas-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 9px 44px 9px 16px;
+  font-size: 13px;
+  color: #fff3e0;
+  background:
+    radial-gradient(120% 200% at 0% 50%, rgba(255, 214, 140, .22), transparent 60%),
+    linear-gradient(100deg, #9c1f2c 0%, #b3272f 42%, #16785a 100%);
+  border-bottom: 1px solid rgba(255, 226, 168, .35);
+  animation: gcxBannerIn .5s ease both;
+}
+@keyframes gcxBannerIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+.gc-xmas-banner .gcx-bn-ic { font-size: 14px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .35)); }
+.gc-xmas-banner .gcx-bn-t { font-weight: 700; }
+.gc-xmas-banner .gcx-bn-s { opacity: .9; font-size: 12px; }
+.gc-xmas-banner a { color: #ffe6b6; text-decoration: underline; text-underline-offset: 2px; }
+.gc-xmas-banner .gcx-bn-x {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  color: #fff3e0;
+  background: rgba(255, 255, 255, .16);
+  font-size: 12px;
+  line-height: 1;
+}
+.gc-xmas-banner .gcx-bn-x:hover { background: rgba(255, 255, 255, .3); }
+@media (max-width: 640px) {
+  .gc-xmas-banner { flex-wrap: wrap; gap: 4px 8px; padding: 8px 40px 8px 12px; font-size: 12px; }
+  .gc-xmas-banner .gcx-bn-s { flex-basis: 100%; text-align: center; }
+}
+
+/* ---------- 7. 首屏轮播「换一批」 ---------- */
+.gc-xmas-shuffle {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 235, 200, .5);
+  background: rgba(12, 24, 40, .55);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: #ffeecf;
+  font-size: 12px;
+  letter-spacing: .04em;
+  cursor: pointer;
+  transition: background .16s ease, transform .16s ease, border-color .16s ease;
+}
+.gc-xmas-shuffle:hover { background: rgba(20, 44, 62, .78); border-color: rgba(255, 235, 200, .8); transform: translateY(-1px); }
+.gc-xmas-shuffle:active { transform: scale(.97); }
+.gc-xmas-shuffle svg { width: 13px; height: 13px; }
+.gc-xmas-shuffle.spin svg { animation: gcxShuffleSpin .6s ease; }
+@keyframes gcxShuffleSpin { to { transform: rotate(360deg); } }
+@media (max-width: 640px) {
+  .gc-xmas-shuffle { right: 10px; top: 10px; height: 27px; padding: 0 10px; font-size: 11px; }
+}
+
+/* ---------- 8. 开屏小提示条（领取成功等轻提示） ---------- */
+.gc-xmas-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 70px;
+  transform: translateX(-50%) translateY(10px);
+  z-index: 99980;
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: #fff5e2;
+  background: linear-gradient(120deg, rgba(28, 20, 12, .94), rgba(12, 46, 36, .94));
+  border: 1px solid rgba(255, 226, 172, .42);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .45);
+  opacity: 0;
+  transition: opacity .25s ease, transform .25s ease;
+  pointer-events: none;
+}
+.gc-xmas-toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* 无障碍：尊重「减少动态效果」 */
+@media (prefers-reduced-motion: reduce) {
+  .gc-xmas-plane, .gc-xmas-flake, .gc-xmas-ring, .gc-xmas-ring .gcx-bell,
+  .gcx-star, .gcx-orn, .gcx-gift, .gc-xmas-music.playing .gcx-eq i {
+    animation: none !important;
+  }
+}

@@ -1454,6 +1454,7 @@ td.check-col { width: 34px; text-align: center; }
       <a href="#" class="nav-item nav-primary-item" data-page="billing" data-role="owner,admin">收费管理</a>
       <a href="#" class="nav-item nav-primary-item" data-page="maint" data-role="owner,admin">维护控制</a>
       <a href="#" class="nav-item nav-primary-item" data-page="banners" data-role="owner,admin">横幅管理</a>
+      <a href="#" class="nav-item nav-primary-item" data-page="festival" data-role="owner,admin">节日活动</a>
       <a href="#" class="nav-item nav-primary-item" data-page="ads" data-role="owner,admin">广告管理</a>
       <a href="#" class="nav-item nav-primary-item" data-page="toasts" data-role="owner,admin">通知管理</a>
       <a href="/admin-notify" target="_blank" rel="noopener" class="nav-item nav-primary-item" data-role="owner,admin" data-nav-ext="notify" title="站内消息通知：单发 / 群发 / 定时 / 奖励券 / 发送记录" onclick="event.preventDefault(); event.stopImmediatePropagation(); window.open('/admin-notify','_blank');">消息通知 <span style="font-size:11px;opacity:.65">↗</span></a>
@@ -2145,6 +2146,115 @@ td.check-col { width: 34px; text-align: center; }
       </section>
 
             <!-- 横幅管理（分类一：横幅） -->
+            <!-- 节日活动总控（圣诞主题 · 一个总开关牵动全站） -->
+      <section id="page-festival" class="page hidden">
+        <div class="toolbar">
+          <div>
+            <div class="toolbar-title">节日活动 · 圣诞主题总控</div>
+            <p class="sub-note">一个总开关牵动全部节日逻辑：开场飞机圣诞涂装 → 圣诞快乐弹窗（含轮播） → 背景音乐（可关可开、浏览期间持续） → 登录用户头像圣诞环道具（节日当天至后天） → 首屏飞机「换一批」（最多 10 个机型轮换） → 节日横幅。保存后主站立即生效（接口 <code>no-store</code>，无缓存）；总开关关闭时主站不产生任何改动。</p>
+          </div>
+        </div>
+        <div id="fsStatus" class="list-status"></div>
+
+        <div class="table-card" style="margin-bottom:16px">
+          <div class="toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button class="btn btn-primary" id="fsMasterBtn" type="button">上线节日模式</button>
+            <button class="btn btn-primary" id="fsSaveBtn" type="button">保存全部配置</button>
+            <button class="btn btn-ghost" id="fsRefreshBtn" type="button">刷新</button>
+            <button class="btn btn-ghost" id="fsResetBtn" type="button">恢复默认</button>
+            <span id="fsStateChip" class="pm-hint"></span>
+          </div>
+        </div>
+
+        <div class="table-card" style="margin-bottom:16px">
+          <div class="pm-editor-title">基础设置 · 生效时间</div>
+          <div class="pm-grid">
+            <label class="pm-field"><span>节日名称</span><input id="fsLabel" class="cp-soft" maxlength="32" placeholder="圣诞主题"></label>
+            <label class="pm-field"><span>开始日期（YYYY-MM-DD）</span><input id="fsStart" class="cp-soft" maxlength="10" placeholder="2026-12-25"></label>
+            <label class="pm-field"><span>结束日期（含当天）</span><input id="fsEnd" class="cp-soft" maxlength="10" placeholder="2026-12-27"></label>
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsAnnually"><span>每年复用（忽略年份，只取月-日）</span></label>
+          </div>
+          <p class="sub-note" style="margin-top:8px">当前需求：圣诞节当天至后天（12-25 ~ 12-27），开启「每年复用」后每年自动生效，无需每年改年份。</p>
+        </div>
+
+        <div class="table-card" style="margin-bottom:16px">
+          <div class="pm-editor-title">1 · 开场动画圣诞涂装</div>
+          <div class="pm-grid">
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsIntroOn"><span>启用（总开关下单独控制）</span></label>
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsIntroPlane"><span>飞机圣诞涂装</span></label>
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsIntroHat"><span>圣诞帽 / 圣诞元素</span></label>
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsIntroSnow"><span>雪花飘落</span></label>
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsIntroLights"><span>彩灯串闪</span></label>
+            <label class="pm-field"><span>涂装配色</span><select id="fsIntroLivery" class="cp-soft"><option value="red">红白圣诞</option><option value="green">松绿金</option><option value="gold">金红</option></select></label>
+            <label class="pm-field"><span>开场时长（毫秒 1500-15000）</span><input id="fsIntroDur" class="cp-soft" type="number" min="1500" max="15000" step="100" value="4200"></label>
+            <label class="pm-field"><span>开场文案</span><input id="fsIntroCap" class="cp-soft" maxlength="60" placeholder="圣诞快乐 · 飞行季"></label>
+          </div>
+        </div>
+
+        <div class="table-card" style="margin-bottom:16px">
+          <div class="pm-editor-title">2 · 圣诞快乐弹窗（含可爱的圣诞树动画 + 弹窗轮播）</div>
+          <div class="pm-grid">
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsPopupOn"><span>启用弹窗</span></label>
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsPopupTree"><span>圣诞树动画</span></label>
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsPopupRotate"><span>多次访问轮播不同弹窗</span></label>
+          </div>
+          <div class="toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 8px">
+            <button class="btn btn-ghost" id="fsRotAdd" type="button">新增轮播弹窗</button>
+            <span class="pm-hint">最多 10 条轮播，按顺序循环展示</span>
+          </div>
+          <div id="fsRotWrap"></div>
+        </div>
+
+        <div class="table-card" style="margin-bottom:16px">
+          <div class="pm-editor-title">3 · 背景音乐（浏览期间持续，可关可开）</div>
+          <div class="pm-grid">
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsMusicOn"><span>启用音乐与开关按钮</span></label>
+            <label class="pm-field"><span>音源</span><select id="fsMusicSource" class="cp-soft"><option value="synth">内置合成音（无需音频文件）</option><option value="url">外链音频 URL</option></select></label>
+            <label class="pm-field"><span>音频地址（选外链时填）</span><input id="fsMusicUrl" class="cp-soft" maxlength="500" placeholder="https://.../christmas.mp3"></label>
+            <label class="pm-field"><span>音量（0-1）</span><input id="fsMusicVolume" class="cp-soft" type="number" min="0" max="1" step="0.02" value="0.32"></label>
+            <label class="pm-field"><span>曲目名称（悬停提示）</span><input id="fsMusicTitle" class="cp-soft" maxlength="40" placeholder="平安夜飞行曲"></label>
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsMusicAutoplay"><span>首次交互后自动播放</span></label>
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsMusicRemember"><span>记住用户的开关选择</span></label>
+          </div>
+        </div>
+
+        <div class="table-card" style="margin-bottom:16px">
+          <div class="pm-editor-title">4 · 头像限定道具（登录后可领、可佩戴）</div>
+          <div class="pm-grid">
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsPropOn"><span>启用头像道具</span></label>
+            <label class="pm-field"><span>道具标识（年度唯一，换新道具请改）</span><input id="fsPropKey" class="cp-soft" maxlength="48" placeholder="xmas-wreath-2026"></label>
+            <label class="pm-field"><span>道具名称</span><input id="fsPropName" class="cp-soft" maxlength="24" placeholder="圣诞花环"></label>
+            <label class="pm-field"><span>造型</span><select id="fsPropStyle" class="cp-soft"><option value="wreath">圣诞花环圆环</option><option value="santa">圣诞帽</option><option value="star">星星光环</option></select></label>
+            <label class="pm-field"><span>有效天数（1-31，自领取起）</span><input id="fsPropDays" class="cp-soft" type="number" min="1" max="31" value="3"></label>
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsPropAuto"><span>领取后自动佩戴</span></label>
+          </div>
+          <p class="sub-note" style="margin-top:8px">只在节日有效期内可领取；总开关或道具开关关闭后，头环立即不再展示。</p>
+        </div>
+
+        <div class="table-card" style="margin-bottom:16px">
+          <div class="pm-editor-title">5 · 首屏飞机「换一批」+ 轮换机型池（最多 10 个）</div>
+          <div class="pm-grid">
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsHeroOn"><span>启用首屏节日轮换</span></label>
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsHeroShuffle"><span>显示「换一批」按钮</span></label>
+            <label class="pm-field"><span>按钮文案</span><input id="fsHeroLabel" class="cp-soft" maxlength="12" placeholder="换一批"></label>
+            <label class="pm-field"><span>已选机型（最多 10）</span><input id="fsHeroCount" class="cp-soft" readonly value="0 / 10"></label>
+          </div>
+          <div id="fsHeroPool" style="margin-top:12px;max-height:280px;overflow:auto;border:1px solid rgba(127,127,127,.25);border-radius:10px;padding:8px"></div>
+        </div>
+
+        <div class="table-card">
+          <div class="pm-editor-title">6 · 节日横幅</div>
+          <div class="pm-grid">
+            <label class="pm-field pm-inline"><input type="checkbox" id="fsBannerOn"><span>启用节日横幅</span></label>
+          </div>
+          <div class="toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 8px">
+            <button class="btn btn-ghost" id="fsBannerAdd" type="button">新增横幅</button>
+            <span class="pm-hint">最多 6 条，按顺序轮换展示</span>
+          </div>
+          <div id="fsBannerWrap"></div>
+        </div>
+      </section>
+
       <section id="page-banners" class="page hidden">
         <div class="toolbar">
           <div>
@@ -3215,7 +3325,7 @@ td.check-col { width: 34px; text-align: center; }
   function switchPage(name) {
     // 敏感面板前置身份验证（登录密码）
     if (typeof requireGate === 'function' && !requireGate(name)) return;
-    var pages = ['dashboard', 'sms', 'token', 'users', 'tempaccounts', 'trialfb', 'coupons', 'billing', 'maint', 'banners', 'ads', 'toasts', 'goods', 'face', 'aientries', 'datasaver', 'feedbacks', 'recommendations', 'ops', 'notices', 'trash', 'vault', 'sites', 'settings'];
+    var pages = ['dashboard', 'sms', 'token', 'users', 'tempaccounts', 'trialfb', 'coupons', 'billing', 'maint', 'festival', 'banners', 'ads', 'toasts', 'goods', 'face', 'aientries', 'datasaver', 'feedbacks', 'recommendations', 'ops', 'notices', 'trash', 'vault', 'sites', 'settings'];
     for (var i = 0; i < pages.length; i++) {
       var pg = $('page-' + pages[i]);
       if (pg) pg.classList.toggle('hidden', pages[i] !== name);
@@ -3224,7 +3334,7 @@ td.check-col { width: 34px; text-align: center; }
     for (var j = 0; j < navs.length; j++) {
       navs[j].classList.toggle('active', navs[j].getAttribute('data-page') === name);
     }
-    var titles = { dashboard: '数据看板', sms: '收发模块', token: 'Token 用量', users: '用户管理', tempaccounts: '临时账户', trialfb: '内测反馈', coupons: '券码管理', billing: '收费管理', maint: '维护控制', banners: '横幅管理', ads: '广告管理', toasts: '通知管理', goods: '商品管理', face: '人脸管理', aientries: 'AI 入口管理', datasaver: '省流管理', feedbacks: '反馈管理', recommendations: '推荐机型', ops: '运营选题', notices: '公告管理', trash: '回收站', vault: '密钥保险柜', sites: '站点管理', settings: '系统设置' };
+    var titles = { dashboard: '数据看板', sms: '收发模块', token: 'Token 用量', users: '用户管理', tempaccounts: '临时账户', trialfb: '内测反馈', coupons: '券码管理', billing: '收费管理', maint: '维护控制', banners: '横幅管理', festival: '节日活动', ads: '广告管理', toasts: '通知管理', goods: '商品管理', face: '人脸管理', aientries: 'AI 入口管理', datasaver: '省流管理', feedbacks: '反馈管理', recommendations: '推荐机型', ops: '运营选题', notices: '公告管理', trash: '回收站', vault: '密钥保险柜', sites: '站点管理', settings: '系统设置' };
     $('pageTitle').textContent = titles[name] || '';
     if (name === 'dashboard') { loadStats(); renderTrend(); renderRecent(); renderNotes(); refreshLivePanels(); }
     if (name === 'sms') renderSmsPage();
@@ -3237,6 +3347,7 @@ td.check-col { width: 34px; text-align: center; }
     if (name === 'usercontrol') { switchPage('dashboard'); return; } // 服务台已下架，旧链接兜底回看板
     if (name === 'maint') renderMaintPage();
     if (name === 'banners') renderBannerPage();
+    if (name === 'festival') renderFestivalPage();
     if (name === 'ads') renderAdPage();
     if (name === 'toasts') renderToastPage();
     if (name === 'goods') renderGoodsPage();
@@ -4940,6 +5051,403 @@ td.check-col { width: 34px; text-align: center; }
     });
     return out;
   }
+
+  // ===== 节日活动总控（圣诞主题 · 一键牵动全站：开场涂装 / 弹窗轮回 / 音乐 / 头像道具 / 换一批 / 横幅） =====
+  var FS = (window.FS || { cfg: null, pool: [], loadedAt: 0 });
+
+  function fsEl(id) { return document.getElementById(id); }
+  function fsVal(id) { var e = fsEl(id); return e ? String(e.value || '') : ''; }
+  function fsNum(id, dflt) { var n = Number(fsVal(id)); return isFinite(n) ? n : dflt; }
+  function fsChk(id) { var e = fsEl(id); return e ? !!e.checked : false; }
+  function fsSetVal(id, v) { var e = fsEl(id); if (e) e.value = v == null ? '' : v; }
+  function fsSetChk(id, v) { var e = fsEl(id); if (e) e.checked = !!v; }
+  function fsMsg(msg, isErr) {
+    var b = fsEl('fsStatus');
+    if (!b) return;
+    b.textContent = msg || '';
+    b.className = 'list-status' + (isErr ? ' err' : '');
+  }
+  function fsEsc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function fsApi(path, opts) {
+    opts = opts || {};
+    return recRequest(path, opts).then(function (data) {
+      if (!data) throw new Error('返回数据格式异常');
+      return data;
+    });
+  }
+
+  var FS_REASON = {
+    in_window: '在有效期内',
+    not_started: '未到开始日期',
+    expired: '已过结束日期',
+    bad_window: '日期格式有误',
+    master_off: '总开关关闭'
+  };
+
+  function fsRenderState(d) {
+    var chip = fsEl('fsStateChip');
+    var btn = fsEl('fsMasterBtn');
+    var cfg = (d && d.config) || FS.cfg || {};
+    var active = !!(d && d.active);
+    if (btn) btn.textContent = cfg.master ? '下线节日模式' : '上线节日模式';
+    if (chip) {
+      var parts = [];
+      parts.push(cfg.master ? '总开关：已开启' : '总开关：已关闭');
+      parts.push('当前：' + (active ? '生效中' : '未生效') + '（' + (FS_REASON[d && d.reason] || (d && d.reason) || '未知') + '）');
+      if (d && d.windowStart) parts.push('窗口 ' + d.windowStart + ' ~ ' + d.windowEnd);
+      parts.push(cfg.updatedAt ? '更新于 ' + cfg.updatedAt : '尚未保存过');
+      chip.textContent = parts.join(' · ');
+    }
+  }
+
+  function fsFillForm(cfg) {
+    fsSetVal('fsLabel', cfg.label);
+    fsSetVal('fsStart', cfg.startDate);
+    fsSetVal('fsEnd', cfg.endDate);
+    fsSetChk('fsAnnually', cfg.annually);
+    var i = cfg.intro || {};
+    fsSetChk('fsIntroOn', i.on);
+    fsSetChk('fsIntroPlane', i.plane);
+    fsSetChk('fsIntroHat', i.santaHat);
+    fsSetChk('fsIntroSnow', i.snow);
+    fsSetChk('fsIntroLights', i.lights);
+    fsSetVal('fsIntroLivery', i.livery || 'red');
+    fsSetVal('fsIntroDur', i.durationMs || 4200);
+    fsSetVal('fsIntroCap', i.caption || '');
+    var p = cfg.popup || {};
+    fsSetChk('fsPopupOn', p.on);
+    fsSetChk('fsPopupTree', p.tree);
+    fsSetChk('fsPopupRotate', p.rotate);
+    fsRenderRotation(p.rotation || []);
+    var m = cfg.music || {};
+    fsSetChk('fsMusicOn', m.on);
+    fsSetVal('fsMusicSource', m.source || 'synth');
+    fsSetVal('fsMusicUrl', m.url || '');
+    fsSetVal('fsMusicVolume', m.volume == null ? 0.32 : m.volume);
+    fsSetVal('fsMusicTitle', m.title || '');
+    fsSetChk('fsMusicAutoplay', m.autoplay);
+    fsSetChk('fsMusicRemember', m.remember);
+    var pr = cfg.prop || {};
+    fsSetChk('fsPropOn', pr.on);
+    fsSetVal('fsPropKey', pr.key || '');
+    fsSetVal('fsPropName', pr.name || '');
+    fsSetVal('fsPropStyle', pr.style || 'wreath');
+    fsSetVal('fsPropDays', pr.days || 3);
+    fsSetChk('fsPropAuto', pr.autoEquip);
+    var h = cfg.hero || {};
+    fsSetChk('fsHeroOn', h.on);
+    fsSetChk('fsHeroShuffle', h.shuffle);
+    fsSetVal('fsHeroLabel', h.shuffleLabel || '换一批');
+    fsRenderPool(h.ids || []);
+    var b = cfg.banner || {};
+    fsSetChk('fsBannerOn', b.on);
+    fsRenderBanners(b.items || []);
+  }
+
+  // ---- 弹窗轮播 ----
+  function fsRotRow(it) {
+    it = it || {};
+    var id = it.id || ('xmas-r' + (Date.now() % 100000));
+    var h = '';
+    h += '<div class="fs-row" data-id="' + fsEsc(id) + '" style="border:1px solid rgba(127,127,127,.25);border-radius:10px;padding:10px;margin-bottom:10px">';
+    h += '<div class="pm-grid">';
+    h += '<label class="pm-field"><span>标题</span><input class="cp-soft fs-rot-title" maxlength="40" value="' + fsEsc(it.title || '') + '"></label>';
+    h += '<label class="pm-field"><span>角标文案</span><input class="cp-soft fs-rot-badge" maxlength="40" value="' + fsEsc(it.badge || '') + '"></label>';
+    h += '<label class="pm-field"><span>按钮文案</span><input class="cp-soft fs-rot-cta" maxlength="24" value="' + fsEsc(it.ctaText || '') + '"></label>';
+    h += '<label class="pm-field"><span>按钮链接（可空）</span><input class="cp-soft fs-rot-href" maxlength="300" value="' + fsEsc(it.ctaHref || '') + '"></label>';
+    h += '<label class="pm-field pm-inline"><input type="checkbox" class="fs-rot-on"' + (it.enabled === false ? '' : ' checked') + '><span>启用</span></label>';
+    h += '</div>';
+    h += '<label class="pm-field pm-wide"><span>副文案</span><input class="cp-soft fs-rot-sub" maxlength="120" value="' + fsEsc(it.sub || '') + '"></label>';
+    h += '<div class="pm-actions"><button class="btn btn-ghost fs-rot-del" type="button">删除这条</button></div>';
+    h += '</div>';
+    return h;
+  }
+  function fsRenderRotation(list) {
+    var wrap = fsEl('fsRotWrap');
+    if (!wrap) return;
+    var arr = (list && list.length) ? list : [];
+    wrap.innerHTML = arr.map(fsRotRow).join('') || '<p class="empty">暂无轮播弹窗，点「新增轮播弹窗」添加</p>';
+  }
+  function fsCollectRotation() {
+    var wrap = fsEl('fsRotWrap');
+    if (!wrap) return [];
+    var rows = wrap.querySelectorAll('.fs-row');
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var g = function (sel) { var e = r.querySelector(sel); return e ? e.value : ''; };
+      var cb = r.querySelector('.fs-rot-on');
+      out.push({
+        id: r.getAttribute('data-id'),
+        title: g('.fs-rot-title'),
+        badge: g('.fs-rot-badge'),
+        sub: g('.fs-rot-sub'),
+        ctaText: g('.fs-rot-cta'),
+        ctaHref: g('.fs-rot-href'),
+        enabled: cb ? !!cb.checked : true
+      });
+    }
+    return out;
+  }
+
+  // ---- 节日横幅 ----
+  function fsBannerRow(it) {
+    it = it || {};
+    var id = it.id || ('xmas-b' + (Date.now() % 100000));
+    var h = '';
+    h += '<div class="fs-brow" data-id="' + fsEsc(id) + '" style="border:1px solid rgba(127,127,127,.25);border-radius:10px;padding:10px;margin-bottom:10px">';
+    h += '<div class="pm-grid">';
+    h += '<label class="pm-field"><span>主文案</span><input class="cp-soft fs-b-title" maxlength="60" value="' + fsEsc(it.title || '') + '"></label>';
+    h += '<label class="pm-field"><span>跳转链接（可空）</span><input class="cp-soft fs-b-href" maxlength="300" value="' + fsEsc(it.href || '') + '"></label>';
+    h += '<label class="pm-field pm-inline"><input type="checkbox" class="fs-b-on"' + (it.enabled === false ? '' : ' checked') + '><span>启用</span></label>';
+    h += '</div>';
+    h += '<label class="pm-field pm-wide"><span>副文案</span><input class="cp-soft fs-b-sub" maxlength="120" value="' + fsEsc(it.sub || '') + '"></label>';
+    h += '<div class="pm-actions"><button class="btn btn-ghost fs-b-del" type="button">删除这条</button></div>';
+    h += '</div>';
+    return h;
+  }
+  function fsRenderBanners(list) {
+    var wrap = fsEl('fsBannerWrap');
+    if (!wrap) return;
+    var arr = (list && list.length) ? list : [];
+    wrap.innerHTML = arr.map(fsBannerRow).join('') || '<p class="empty">暂无节日横幅</p>';
+  }
+  function fsCollectBanners() {
+    var wrap = fsEl('fsBannerWrap');
+    if (!wrap) return [];
+    var rows = wrap.querySelectorAll('.fs-brow');
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var g = function (sel) { var e = r.querySelector(sel); return e ? e.value : ''; };
+      var cb = r.querySelector('.fs-b-on');
+      out.push({
+        id: r.getAttribute('data-id'),
+        title: g('.fs-b-title'),
+        sub: g('.fs-b-sub'),
+        href: g('.fs-b-href'),
+        image: '',
+        enabled: cb ? !!cb.checked : true
+      });
+    }
+    return out;
+  }
+
+  // ---- 首屏机型池 ----
+  function fsRenderPool(selected) {
+    var wrap = fsEl('fsHeroPool');
+    if (!wrap) return;
+    var sel = (selected || []).map(function (v) { return Number(v); }).filter(function (n) { return n > 0; });
+    var pool = FS.pool || [];
+    if (!pool.length) {
+      wrap.innerHTML = '<p class="empty">机型列表加载失败，点「刷新」重试</p>';
+      fsUpdatePoolCount();
+      return;
+    }
+    var h = '';
+    for (var i = 0; i < pool.length; i++) {
+      var a = pool[i];
+      var on = sel.indexOf(Number(a.id)) >= 0;
+      h += '<label class="pm-field pm-inline" style="display:inline-flex;align-items:center;gap:6px;margin:4px 14px 4px 0">';
+      h += '<input type="checkbox" class="fs-pool-cb" value="' + fsEsc(a.id) + '"' + (on ? ' checked' : '') + '>';
+      h += '<span>' + fsEsc(a.nameZh || a.code) + ' <span style="opacity:.55">(' + fsEsc(a.code) + ')</span></span>';
+      h += '</label>';
+    }
+    wrap.innerHTML = h;
+    fsUpdatePoolCount();
+  }
+  function fsSelectedIds() {
+    var wrap = fsEl('fsHeroPool');
+    if (!wrap) return [];
+    var cbs = wrap.querySelectorAll('.fs-pool-cb');
+    var out = [];
+    for (var i = 0; i < cbs.length; i++) {
+      if (cbs[i].checked) out.push(Number(cbs[i].value));
+    }
+    return out;
+  }
+  function fsUpdatePoolCount() {
+    var n = fsSelectedIds().length;
+    var e = fsEl('fsHeroCount');
+    if (e) e.value = n + ' / 10';
+  }
+
+  function renderFestivalPage() {
+    fsMsg('加载中…');
+    fsApi('/api/festival?all=1').then(function (d) {
+      FS.cfg = d.config || {};
+      fsFillForm(FS.cfg);
+      fsRenderState(d);
+      if (!FS.pool || !FS.pool.length) {
+        return fsApi('/api/festival?action=pool').then(function (p) {
+          FS.pool = (p && p.items) || [];
+          fsRenderPool((FS.cfg.hero || {}).ids || []);
+        }).catch(function (e) {
+          fsRenderPool((FS.cfg.hero || {}).ids || []);
+          fsMsg('配置已加载，但机型池加载失败：' + (e && e.message ? e.message : e), true);
+          return null;
+        });
+      }
+      fsRenderPool((FS.cfg.hero || {}).ids || []);
+      fsMsg('已加载 · ' + (d.stored ? '有已保存配置' : '当前为默认配置') + (d.kvAvailable === false ? ' · 服务端未绑定 NEWS_KV' : ''));
+      return null;
+    }).catch(function (e) {
+      fsMsg('加载失败：' + (e && e.message ? e.message : e) + '（请确认已登录后台）', true);
+    });
+  }
+
+  function fsCollect() {
+    var cfg = JSON.parse(JSON.stringify(FS.cfg || {}));
+    cfg.label = fsVal('fsLabel');
+    cfg.startDate = fsVal('fsStart');
+    cfg.endDate = fsVal('fsEnd');
+    cfg.annually = fsChk('fsAnnually');
+    cfg.intro = {
+      on: fsChk('fsIntroOn'),
+      plane: fsChk('fsIntroPlane'),
+      santaHat: fsChk('fsIntroHat'),
+      snow: fsChk('fsIntroSnow'),
+      lights: fsChk('fsIntroLights'),
+      livery: fsVal('fsIntroLivery') || 'red',
+      durationMs: fsNum('fsIntroDur', 4200),
+      caption: fsVal('fsIntroCap')
+    };
+    var p = cfg.popup || {};
+    cfg.popup = {
+      on: fsChk('fsPopupOn'),
+      title: p.title || '圣诞快乐',
+      sub: p.sub || '',
+      badge: p.badge || 'MERRY CHRISTMAS',
+      tree: fsChk('fsPopupTree'),
+      rotate: fsChk('fsPopupRotate'),
+      rotation: fsCollectRotation()
+    };
+    cfg.music = {
+      on: fsChk('fsMusicOn'),
+      source: fsVal('fsMusicSource') === 'url' ? 'url' : 'synth',
+      url: fsVal('fsMusicUrl'),
+      volume: fsNum('fsMusicVolume', 0.32),
+      autoplay: fsChk('fsMusicAutoplay'),
+      remember: fsChk('fsMusicRemember'),
+      title: fsVal('fsMusicTitle')
+    };
+    cfg.prop = {
+      on: fsChk('fsPropOn'),
+      key: fsVal('fsPropKey'),
+      name: fsVal('fsPropName'),
+      style: fsVal('fsPropStyle') || 'wreath',
+      autoEquip: fsChk('fsPropAuto'),
+      days: fsNum('fsPropDays', 3)
+    };
+    var ids = fsSelectedIds();
+    cfg.hero = {
+      on: fsChk('fsHeroOn'),
+      shuffle: fsChk('fsHeroShuffle'),
+      shuffleLabel: fsVal('fsHeroLabel'),
+      maxPool: 10,
+      ids: ids.length ? ids : ((cfg.hero || {}).ids || [])
+    };
+    cfg.banner = {
+      on: fsChk('fsBannerOn'),
+      items: fsCollectBanners()
+    };
+    return cfg;
+  }
+
+  function fsSave() {
+    var cfg;
+    try { cfg = fsCollect(); } catch (e) { fsMsg('表单读取失败：' + e.message, true); return; }
+    fsMsg('保存中…');
+    fsApi('/api/festival', { method: 'POST', body: { action: 'save', config: cfg } }).then(function (d) {
+      FS.cfg = d.config || cfg;
+      fsFillForm(FS.cfg);
+      fsRenderState(d);
+      fsMsg('已保存并同步到主站 · ' + (d.active ? '节日模式已生效' : ('未生效：' + (FS_REASON[d.reason] || d.reason || ''))));
+    }).catch(function (e) {
+      fsMsg('保存失败：' + (e && e.message ? e.message : e), true);
+    });
+  }
+
+  function fsToggleMaster() {
+    var on = !((FS.cfg || {}).master);
+    fsMsg(on ? '正在上线…' : '正在下线…');
+    fsApi('/api/festival', { method: 'POST', body: { action: 'master', on: on } }).then(function (d) {
+      FS.cfg = d.config || FS.cfg;
+      fsRenderState(d);
+      fsMsg(on
+        ? ('节日模式已上线 · ' + (d.active ? '全站立即生效' : ('但当前不在有效期：' + (FS_REASON[d.reason] || d.reason || ''))))
+        : '节日模式已下线 · 主站不再展示任何节日元素');
+    }).catch(function (e) {
+      fsMsg('操作失败：' + (e && e.message ? e.message : e), true);
+    });
+  }
+
+  function fsReset() {
+    if (!window.confirm('恢复默认会删除已保存的节日配置（含弹窗轮播、机型池、横幅），并关闭总开关。确定继续？')) return;
+    fsMsg('恢复中…');
+    fsApi('/api/festival', { method: 'POST', body: { action: 'reset' } }).then(function (d) {
+      FS.cfg = d.config || {};
+      fsFillForm(FS.cfg);
+      fsRenderState(d);
+      fsMsg('已恢复默认配置（总开关已关闭）');
+    }).catch(function (e) {
+      fsMsg('恢复失败：' + (e && e.message ? e.message : e), true);
+    });
+  }
+
+  document.addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (!t || !t.id) {
+      var del = t && t.className ? String(t.className) : '';
+      if (del.indexOf('fs-rot-del') >= 0) {
+        var row = t.closest ? t.closest('.fs-row') : null;
+        if (row && row.parentNode) row.parentNode.removeChild(row);
+        return;
+      }
+      if (del.indexOf('fs-b-del') >= 0) {
+        var brow = t.closest ? t.closest('.fs-brow') : null;
+        if (brow && brow.parentNode) brow.parentNode.removeChild(brow);
+        return;
+      }
+      return;
+    }
+    if (t.id === 'fsSaveBtn') { fsSave(); return; }
+    if (t.id === 'fsMasterBtn') { fsToggleMaster(); return; }
+    if (t.id === 'fsRefreshBtn') { renderFestivalPage(); return; }
+    if (t.id === 'fsResetBtn') { fsReset(); return; }
+    if (t.id === 'fsRotAdd') {
+      var wrap = fsEl('fsRotWrap');
+      if (!wrap) return;
+      if (wrap.querySelectorAll('.fs-row').length >= 10) { fsMsg('轮播弹窗最多 10 条', true); return; }
+      if (wrap.querySelector('.empty')) wrap.innerHTML = '';
+      wrap.insertAdjacentHTML('beforeend', fsRotRow({ id: 'xmas-r' + (Date.now() % 100000), title: '圣诞快乐', sub: '愿你的每一次起飞，都落在温暖的地方', badge: 'MERRY CHRISTMAS', ctaText: '', ctaHref: '', enabled: true }));
+      return;
+    }
+    if (t.id === 'fsBannerAdd') {
+      var bw = fsEl('fsBannerWrap');
+      if (!bw) return;
+      if (bw.querySelectorAll('.fs-brow').length >= 6) { fsMsg('节日横幅最多 6 条', true); return; }
+      if (bw.querySelector('.empty')) bw.innerHTML = '';
+      bw.insertAdjacentHTML('beforeend', fsBannerRow({ id: 'xmas-b' + (Date.now() % 100000), title: '圣诞限定 · 首屏机型轮换中', sub: '登录可领圣诞花环头像道具', href: '', enabled: true }));
+      return;
+    }
+  });
+
+  document.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (t && t.className && String(t.className).indexOf('fs-pool-cb') >= 0) {
+      var ids = fsSelectedIds();
+      if (ids.length > 10) {
+        t.checked = false;
+        fsMsg('机型池最多选 10 个，请先取消一个再选', true);
+      } else {
+        fsMsg('');
+      }
+      fsUpdatePoolCount();
+    }
+  });
 
   // ===== 横幅 / 广告 / 商品 管理（共用主站 KV：site:banners:v1 / site:ads:v1 / site:products:v1） =====
   function pmEsc(s) {
