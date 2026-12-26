@@ -111,6 +111,26 @@
     });
   }
 
+  /* ---------------- 扫脸通过线（后台可调，默认 60%） ----------------
+   * 口径：拍一张照片即自动比对，重合度 ≥ 通过线直接放行，不需要人工复核。
+   * 通过线由后台「扫脸设置」写入 KV site:face:v1，前端只读。 */
+  var FACE_PASS = 60;
+  var faceCfgPromise = null;
+  function loadFaceConfig() {
+    if (faceCfgPromise) return faceCfgPromise;
+    faceCfgPromise = fetch(API_FACE + '?action=config', { method: 'GET' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.ok && j.config && j.config.passPercent) {
+          var v = Number(j.config.passPercent);
+          if (isFinite(v) && v >= 30 && v <= 99) FACE_PASS = Math.round(v);
+        }
+        return FACE_PASS;
+      })
+      .catch(function () { return FACE_PASS; });
+    return faceCfgPromise;
+  }
+
   /* ---------------- 语音式提示 ---------------- */
   var voiceOn = true;
   var lastSpoken = '';
@@ -1483,7 +1503,7 @@
         '<figure class="gcf-cmp-cell gcf-cmp-ref"><img alt="录入时的照片"><figcaption>录入时的照片</figcaption></figure>' +
         '<div class="gcf-cmp-mid">' +
           '<span class="gcf-cmp-pct">--%</span>' +
-          '<span class="gcf-cmp-pass">通过线 80%</span>' +
+          '<span class="gcf-cmp-pass">通过线 ' + FACE_PASS + '%</span>' +
         '</div>' +
         '<figure class="gcf-cmp-cell gcf-cmp-shot">' +
           '<span class="gcf-cmp-ghost"></span>' +
@@ -1504,12 +1524,12 @@
     var barFill = cmp.querySelector('.gcf-cmp-bar i');
     var barMark = cmp.querySelector('.gcf-cmp-bar b');
     var noteEl = cmp.querySelector('.gcf-cmp-note');
-    barMark.style.left = '80%';
+    barMark.style.left = FACE_PASS + '%';
     refFig.style.display = 'none';
 
     var info = el('p', 'gcf-tip', (st && st.known
       ? '本设备已登记' + (st.phoneMasked ? '（账号 ' + st.phoneMasked + '）' : '') + '，'
-      : '') + '点「拍一张照片」，系统会自动和你录入时的人脸照片比对，重合度达到 80% 即通过。');
+      : '') + '点「拍一张照片」，系统会自动和你录入时的人脸照片比对，重合度达到 ' + FACE_PASS + '% 即通过。');
     body.appendChild(info);
 
     var shootBtn = el('button', 'gcf-btn primary', '拍一张照片');
@@ -1537,7 +1557,12 @@
     var bar = stage.querySelector('.gcf-progress i');
     var busy = false;
     var camReady = false;
-    var PASS = 80;
+    var PASS = FACE_PASS;
+    loadFaceConfig().then(function (p) {
+      PASS = p;
+      passEl.textContent = '通过线 ' + p + '%';
+      barMark.style.left = p + '%';
+    });
 
     /* 拉取「录入时的人脸照片」（设备凭据校验后返回，未登记则返回空） */
     var refCache = null;

@@ -488,14 +488,208 @@
     });
   }
 
+  /* ---------- 节日专属头像框（圣诞主题） ----------
+   * 规则（老板口径）：
+   *  · 已登录：直接「领取成功，你已获得」+ 预览展示动画，随后头像处显示圣诞头像框；
+   *  · 未登录：头像处出现「领取」入口，点击弹窗引导去登录领取。 */
+  var FRAME_CLS = 'gc-xmas-frame';
+  var PREVIEWED = 'gc_xmas_frame_previewed';
+
+  function avatarSrcNow() {
+    var img = document.getElementById('gcPfAvatar');
+    var src = img && (img.getAttribute('src') || img.src);
+    if (src && src.indexOf('data:') !== 0) return src;
+    var cover = document.querySelector('.gc-pf-avatar, .gc-avatar, #gcPfAvatar');
+    if (cover && cover.getAttribute && cover.getAttribute('src')) return cover.getAttribute('src');
+    return '';
+  }
+
+  /* 把头像包成紧贴头像尺寸的容器，头像框/花环才能精准套在头像上 */
+  function avatarHost(img) {
+    if (!img || !img.parentNode) return null;
+    var par = img.parentNode;
+    var wrap = img.__gcAvaWrap;
+    if (wrap && wrap.parentNode === par) return wrap;
+    if (par.classList && par.classList.contains('gc-xmas-ava-wrap')) {
+      img.__gcAvaWrap = par;
+      return par;
+    }
+    wrap = document.createElement('span');
+    wrap.className = 'gc-xmas-ava-wrap';
+    par.insertBefore(wrap, img);
+    wrap.appendChild(img);
+    img.__gcAvaWrap = wrap;
+    return wrap;
+  }
+
+  function paintFrame() {
+    var img = document.getElementById('gcPfAvatar');
+    var host = avatarHost(img);
+    if (!host) return false;
+    if (host.querySelector('.' + FRAME_CLS)) { host.classList.add('gc-xmas-frame-host'); return true; }
+    try {
+      var cs = window.getComputedStyle(host);
+      if (cs.position === 'static') host.style.position = 'relative';
+    } catch (e) {}
+    host.classList.add('gc-xmas-frame-host');
+    var f = el('span', FRAME_CLS);
+    f.innerHTML =
+      '<span class="gcf-halo"></span>' +
+      '<span class="gcf-cap"></span>' +
+      '<span class="gcf-snow s1"></span><span class="gcf-snow s2"></span><span class="gcf-snow s3"></span>' +
+      '<span class="gcf-star st1">✦</span><span class="gcf-star st2">✦</span>';
+    host.appendChild(f);
+    return true;
+  }
+
+  function clearFrame() {
+    var fs = document.querySelectorAll('.' + FRAME_CLS);
+    for (var i = 0; i < fs.length; i++) {
+      if (fs[i].parentNode) fs[i].parentNode.removeChild(fs[i]);
+    }
+  }
+
+  /* 已登录：领取成功预览动画 */
+  function showFramePreview(name, after) {
+    var mask = el('div', 'gc-xmas-mask gc-gift-mask');
+    var card = el('div', 'gc-xmas-card gc-gift-card');
+    var av = avatarSrcNow();
+    card.innerHTML =
+      '<div class="gcg-badge">MERRY CHRISTMAS</div>' +
+      '<div class="gcg-stage">' +
+        '<span class="gcg-ring-a"></span><span class="gcg-ring-b"></span>' +
+        (av ? '<img class="gcg-ava" src="' + esc(av) + '" alt="我的头像">' : '<span class="gcg-ava gcg-ava-ph">🎅</span>') +
+        '<span class="gcg-frame-demo"><span class="gcf-halo"></span><span class="gcf-cap"></span>' +
+          '<span class="gcf-star st1">✦</span><span class="gcf-star st2">✦</span></span>' +
+        '<span class="gcg-flake f1">❄</span><span class="gcg-flake f2">❄</span><span class="gcg-flake f3">❄</span>' +
+        '<span class="gcg-flake f4">✦</span>' +
+      '</div>' +
+      '<h3 class="gcg-title">领取成功，你已获得</h3>' +
+      '<p class="gcg-sub">圣诞限定头像框「' + esc(name || '圣诞花环') + '」<br>已经戴在你的头像上啦</p>' +
+      '<div class="gc-xmas-actions">' +
+        '<button type="button" class="gc-xmas-btn primary" data-act="go">看看我的头像</button>' +
+        '<button type="button" class="gc-xmas-btn ghost" data-act="later">继续逛逛</button>' +
+      '</div>';
+    mask.appendChild(card);
+    document.body.appendChild(mask);
+    if (typeof snowOn === 'function') snowOn(18);
+
+    function close() {
+      mask.classList.add('gc-xmas-out');
+      setTimeout(function () { if (mask.parentNode) mask.parentNode.removeChild(mask); }, 300);
+      if (typeof snowOff === 'function') snowOff(500);
+      if (typeof after === 'function') after();
+    }
+    card.querySelector('[data-act="later"]').addEventListener('click', close);
+    card.querySelector('[data-act="go"]').addEventListener('click', function () {
+      close();
+      // 打开账号中心「个人中心」，让老板直接看到头像上的圣诞框
+      try {
+        if (window.gcAccount && typeof window.gcAccount.open === 'function') window.gcAccount.open('profile');
+        else if (window.gcAccount && typeof window.gcAccount.open === 'function') window.gcAccount.open();
+      } catch (e) {}
+      var tries = 0;
+      (function jump() {
+        var img = document.getElementById('gcPfAvatar');
+        if (img && img.offsetHeight) {
+          if (img.scrollIntoView) img.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          var host = avatarHost(img) || img.parentNode;
+          if (host) {
+            host.classList.add('gc-xmas-pop');
+            setTimeout(function () { host.classList.remove('gc-xmas-pop'); }, 1600);
+          }
+          return;
+        }
+        if (tries++ < 20) setTimeout(jump, 200);
+      })();
+    });
+    mask.addEventListener('click', function (e) { if (e.target === mask) close(); });
+  }
+
+  /* 未登录：点击弹窗窗口 → 引导去领取（登录后自动领取） */
+  function showGiftGate() {
+    var mask = el('div', 'gc-xmas-mask gc-gift-mask');
+    var card = el('div', 'gc-xmas-card gc-gift-card');
+    card.innerHTML =
+      '<div class="gcg-badge">CHRISTMAS GIFT</div>' +
+      '<div class="gcg-stage gcg-stage-lock">' +
+        '<span class="gcg-ring-a"></span>' +
+        '<span class="gcg-ava gcg-ava-ph">🎄</span>' +
+        '<span class="gcg-lock">🔒</span>' +
+      '</div>' +
+      '<h3 class="gcg-title">登录后即可领取</h3>' +
+      '<p class="gcg-sub">圣诞限定头像框「' + esc(propState.name || '圣诞花环') + '」<br>登录成功会自动发到你的头像上，不用再点一次</p>' +
+      '<div class="gc-xmas-actions">' +
+        '<button type="button" class="gc-xmas-btn primary" data-act="login">去登录领取</button>' +
+        '<button type="button" class="gc-xmas-btn ghost" data-act="later">先逛逛</button>' +
+      '</div>';
+    mask.appendChild(card);
+    document.body.appendChild(mask);
+
+    function close() {
+      mask.classList.add('gc-xmas-out');
+      setTimeout(function () { if (mask.parentNode) mask.parentNode.removeChild(mask); }, 300);
+    }
+    card.querySelector('[data-act="later"]').addEventListener('click', close);
+    card.querySelector('[data-act="login"]').addEventListener('click', function () {
+      close();
+      if (window.gcAccount && typeof window.gcAccount.open === 'function') {
+        window.gcAccount.open();
+      } else {
+        var btn = document.querySelector('[data-gc-login], .gc-login-entry, #gcLoginBtn');
+        if (btn && btn.click) btn.click();
+        else toast('请先在页面右上角登录，登录后会自动发放头像框');
+      }
+    });
+    mask.addEventListener('click', function (e) { if (e.target === mask) close(); });
+  }
+
+  /* 未登录时在头像旁挂一个「领取」入口 */
+  function paintGiftEntry(cfg) {
+    var img = document.getElementById('gcPfAvatar');
+    var host = avatarHost(img);
+    // 未登录时个人中心在登录墙内，入口回退到右上角账号按钮旁
+    if (!host || !host.offsetParent) {
+      var acctBtn = document.getElementById('gcAcctBtn');
+      if (!acctBtn || !acctBtn.parentNode) return;
+      host = acctBtn.parentNode;
+      if (host.querySelector('.gc-xmas-gift-entry')) return;
+      var b2 = el('button', 'gc-xmas-gift-entry is-dock', '领取圣诞框');
+      b2.type = 'button';
+      b2.title = '登录即可领取圣诞限定头像框';
+      b2.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        propState.name = (cfg && cfg.prop && cfg.prop.name) || propState.name;
+        showGiftGate();
+      });
+      host.appendChild(b2);
+      return;
+    }
+    if (host.querySelector('.gc-xmas-gift-entry')) return;
+    try {
+      var cs = window.getComputedStyle(host);
+      if (cs.position === 'static') host.style.position = 'relative';
+    } catch (e) {}
+    var b = el('button', 'gc-xmas-gift-entry', '领取');
+    b.type = 'button';
+    b.title = '登录即可领取圣诞限定头像框';
+    b.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      propState.name = (cfg && cfg.prop && cfg.prop.name) || propState.name;
+      showGiftGate();
+    });
+    host.appendChild(b);
+  }
+
   /* ---------- 头像圣诞花环道具 ---------- */
   var propState = { active: false, owned: false, wear: false, name: '', style: 'wreath' };
   var propChip = null, propKeepTimer = null;
 
   function paintRing() {
     var img = document.getElementById('gcPfAvatar');
-    if (!img) return false;
-    var host = img.parentNode;
+    var host = avatarHost(img);
     if (!host) return false;
     if (host.querySelector('.gc-xmas-ring')) { host.classList.add('gc-xmas-ring-host'); return true; }
     try {
@@ -531,7 +725,7 @@
       var next = !propState.wear;
       propApi({ action: next ? 'wear' : 'takeoff' }, function (res) {
         if (res && res.ok) {
-          propState.wear = !!(res.prop && res.prop.wear);
+          propState.wear = !!(res.prop && (res.prop.wear === true || res.prop.wearing === true));
           applyWear();
           toast(propState.wear ? '已佩戴「' + propState.name + '」花环' : '已取下花环');
         } else {
@@ -549,8 +743,8 @@
     propChip.innerHTML = '<span>🎄</span><span>' + esc(propState.name || '圣诞花环') + (propState.wear ? ' · 佩戴中' : ' · 已取下') + '</span>';
   }
   function applyWear() {
-    if (propState.owned && propState.wear) paintRing();
-    else clearRing();
+    if (propState.owned && propState.wear) { paintFrame(); paintRing(); }
+    else { clearFrame(); clearRing(); }
     paintChipLabel();
   }
 
@@ -567,14 +761,18 @@
   function loadProp(cfg) {
     if (!cfg.prop.on) return;
     var tok = lsGet(TK);
-    if (!tok) return;   // 未登录：不显示道具
+    if (!tok) {
+      // 未登录：头像处给「领取」入口，点击弹窗引导登录（登录后进 loadProp 自动发放）
+      watchAvatar(paintGiftEntry, cfg);
+      return;
+    }
     getJSON('/api/festival-prop', { headers: { 'x-gc-token': tok } }).then(function (res) {
       if (!res || !res.ok) return;
       propState.active = !!res.active;
       propState.name = (res.prop && res.prop.name) || cfg.prop.name;
       propState.style = (res.prop && res.prop.style) || cfg.prop.style;
       propState.owned = !!(res.prop && res.prop.owned);
-      propState.wear = !!(res.prop && res.prop.wear);
+      propState.wear = !!(res.prop && (res.prop.wear === true || res.prop.wearing === true));
 
       if (!propState.active) {
         // 活动关闭或过期：收掉花环，避免残留
@@ -586,10 +784,13 @@
         propApi({ action: 'claim' }, function (r2) {
           if (r2 && r2.ok && r2.prop) {
             propState.owned = !!r2.prop.owned;
-            propState.wear = !!r2.prop.wear;
+            propState.wear = !!(r2.prop.wear === true || r2.prop.wearing === true);
             applyWear();
             paintChip();
-            toast('圣诞限定「' + propState.name + '」已到账，已装饰在你的头像上');
+            if (ssGet(PREVIEWED) !== '1') {
+              ssSet(PREVIEWED, '1');
+              setTimeout(function () { showFramePreview(propState.name); }, 620);
+            }
           }
         });
       } else {
@@ -608,19 +809,36 @@
     });
   }
 
+  /* 个人中心是异步渲染的：等 #gcPfAvatar 出现再挂载 */
+  function watchAvatar(fn, cfg) {
+    if (!document.getElementById('gcPfAvatar')) {
+      var tries = 0;
+      var t = setInterval(function () {
+        tries++;
+        if (document.getElementById('gcPfAvatar')) {
+          clearInterval(t);
+          fn(cfg);
+        } else if (tries > 60) {
+          clearInterval(t);
+        }
+      }, 500);
+      return;
+    }
+    fn(cfg);
+  }
+
   function claimPropAndShow() {
     var tok = lsGet(TK);
-    if (!tok) { toast('登录后即可领取圣诞花环道具'); return; }
+    // 未登录：点击弹窗窗口即可去领取（弹窗内引导登录，登录后自动发放）
+    if (!tok) { showGiftGate(); return; }
     propApi({ action: 'claim' }, function (res) {
       if (res && res.ok && res.prop) {
         propState.owned = !!res.prop.owned;
-        propState.wear = !!res.prop.wear;
+        propState.wear = !!(res.prop.wear === true || res.prop.wearing === true);
         propState.active = true;
         applyWear();
         paintChip();
-        toast('已领取「' + propState.name + '」，看看你的头像吧');
-        var img = document.getElementById('gcPfAvatar');
-        if (img && img.scrollIntoView) img.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        showFramePreview(propState.name);
       } else {
         toast((res && (res.hint || res.error)) || '暂时无法领取');
       }
@@ -731,6 +949,8 @@
 
       // ① 首屏机型池：尽早注入，并在轮播已初始化时重渲染
       if (cfg.hero && cfg.hero.on && cfg.hero.ids && cfg.hero.ids.length) {
+        // 后台可为单个机型单独指定封面图（hero.covers = { 机型id: 图片地址 }），未配置用机型原图
+        window.__gcHeroCovers = (cfg.hero && cfg.hero.covers) || {};
         window.__gcHeroIds = cfg.hero.ids.slice(0, cfg.hero.maxPool || 10);
         if (typeof window.gcHeroApplyIds === 'function') {
           try { window.gcHeroApplyIds(window.__gcHeroIds); } catch (e) {}

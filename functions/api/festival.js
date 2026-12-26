@@ -72,7 +72,9 @@ export const DEFAULT_CONFIG = {
     shuffle: true,
     shuffleLabel: '换一批',
     maxPool: 10,
-    ids: [1, 2, 3, 5, 6, 7, 8, 26, 9, 10]
+    ids: [1, 2, 3, 5, 6, 7, 8, 26, 9, 10],
+    /* 后台可为单个机型单独指定首屏封面图：{ 机型id: 'https://...' }，留空则用机型原图 */
+    covers: {}
   },
   banner: {
     on: true,
@@ -190,12 +192,21 @@ export function normalizeConfig(raw) {
     const n = Number(v);
     if (Number.isFinite(n) && n > 0 && cleanIds.indexOf(n) < 0 && cleanIds.length < d.hero.maxPool) cleanIds.push(n);
   });
+  /* 首屏封面自定义：只接受 http(s) 绝对地址，键必须是机型 id */
+  const rawCovers = (rh && typeof rh.covers === 'object' && rh.covers) ? rh.covers : {};
+  const covers = {};
+  Object.keys(rawCovers).forEach(function (k) {
+    const id = Number(k);
+    const u = str(rawCovers[k], 400);
+    if (Number.isFinite(id) && id > 0 && u && /^https?:\/\//i.test(u)) covers[id] = u;
+  });
   out.hero = {
     on: bool(rh.on, d.hero.on),
     shuffle: bool(rh.shuffle, d.hero.shuffle),
     shuffleLabel: str(rh.shuffleLabel, 12) || d.hero.shuffleLabel,
     maxPool: d.hero.maxPool,
-    ids: cleanIds.length ? cleanIds : d.hero.ids.slice()
+    ids: cleanIds.length ? cleanIds : d.hero.ids.slice(),
+    covers: covers
   };
 
   const rb = obj(r.banner);

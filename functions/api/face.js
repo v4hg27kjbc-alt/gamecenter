@@ -46,13 +46,87 @@ const MAX_FACES = 2;              // 每账户最多两张人脸
  * 既能兑现“80% 以上通过”的产品口径，又不会因为把余弦硬拉到 0.80 而让真人全部被拒。 */
 const DESC_SPECS = {
   /* 128 维：face-api（历史记录，已绑定用户继续可用） */
-  128: { label: 'face-api', threshold: 0.70, strong: 0.86, sane: 0.55, margin: 0.04, passPercent: 80 },
-  /* 1024 维：Human faceres（新采集）——同人同姿态 0.85+，换光换角度 0.62~0.85，异人 0.05~0.35 */
-  1024: { label: 'human-faceres', threshold: 0.62, strong: 0.82, sane: 0.42, margin: 0.06, passPercent: 80 }
+  128: { label: 'face-api', threshold: 0.62, strong: 0.80, sane: 0.50, margin: 0.04, passPercent: 60 },
+  /* 1024 维：Human faceres（新采集）——同人同姿态 0.85+，换光换角度 0.55~0.85，异人 0.05~0.35 */
+  1024: { label: 'human-faceres', threshold: 0.55, strong: 0.76, sane: 0.38, margin: 0.05, passPercent: 60 }
 };
-const MATCH_THRESHOLD = 0.70;     // 128 维放行线（1024 维见 DESC_SPECS）
-const MATCH_STRONG = 0.86;        // 强一致线：判定"就是同一张脸"，用于再采集续期 / 未登记设备直登
-const MATCH_MIN_SANE = 0.55;      // 低于此值视为明显不是同一人（提示换绑而非重试）
+const MATCH_THRESHOLD = 0.62;     // 128 维放行线（1024 维见 DESC_SPECS）
+const MATCH_STRONG = 0.80;        // 强一致线：判定"就是同一张脸"，用于再采集续期 / 未登记设备直登
+const MATCH_MIN_SANE = 0.50;      // 低于此值视为明显不是同一人（提示换绑而非重试）
+
+/* ---------- 可通过后台调节的扫脸阈值（KV: site:face:v1） ----------
+ * 后台「扫脸设置」可改：通过线百分比（用户看到的「重合度 ≥ N% 即通过」）与各维度
+ * 真实余弦放行线/强一致线/明显异人线/多脸区分度。默认 60% —— 用户口径是
+ * 「拍一张照片自动比对，重合度高于 60% 就放行，不需要人工复核」。 */
+const FACE_CFG_KEY = 'site:face:v1';
+const FACE_CFG_DEFAULT = {
+  passPercent: 60,
+  dims: {
+    128: { threshold: 0.62, strong: 0.80, sane: 0.50, margin: 0.04 },
+    1024: { threshold: 0.55, strong: 0.76, sane: 0.38, margin: 0.05 }
+  }
+};
+let FACE_CFG = JSON.parse(JSON.stringify(FACE_CFG_DEFAULT));
+
+function numOr(v, d, lo, hi) {
+  const n = Number(v);
+  if (!isFinite(n)) return d;
+  return Math.max(lo, Math.min(hi, n));
+}
+
+/** 把配置写回 DESC_SPECS，descSpec()/pctOf() 立刻按新阈值生效 */
+function applyFaceCfg(raw) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const dims = (src.dims && typeof src.dims === 'object') ? src.dims : {};
+  const cfg = {
+    passPercent: Math.round(numOr(src.passPercent, FACE_CFG_DEFAULT.passPercent, 30, 95)),
+    dims: {}
+  };
+  [128, 1024].forEach(function (k) {
+    const d = FACE_CFG_DEFAULT.dims[k];
+    const s = (dims[k] && typeof dims[k] === 'object') ? dims[k] : {};
+    cfg.dims[k] = {
+      threshold: numOr(s.threshold, d.threshold, 0.2, 0.95),
+      strong: numOr(s.strong, d.strong, 0.3, 0.99),
+      sane: numOr(s.sane, d.sane, 0.1, 0.9),
+      margin: numOr(s.margin, d.margin, 0, 0.3)
+    };
+    if (cfg.dims[k].strong < cfg.dims[k].threshold) cfg.dims[k].strong = cfg.dims[k].threshold;
+  });
+  FACE_CFG = cfg;
+  [128, 1024].forEach(function (k) {
+    const spec = DESC_SPECS[k];
+    if (!spec) return;
+    spec.threshold = cfg.dims[k].threshold;
+    spec.strong = cfg.dims[k].strong;
+    spec.sane = cfg.dims[k].sane;
+    spec.margin = cfg.dims[k].margin;
+    spec.passPercent = cfg.passPercent;
+  });
+  return FACE_CFG;
+}
+
+/** 每次请求读取一次后台配置（读不到就用默认，绝不阻塞登录） */
+async function loadFaceCfg(kv) {
+  if (!kv) return applyFaceCfg(null);
+  try {
+    const raw = await kv.get(FACE_CFG_KEY, 'json');
+    return applyFaceCfg(raw);
+  } catch (e) {
+    return applyFaceCfg(null);
+  }
+}
+
+/** 给前端用的公开阈值快照（不含任何密钥） */
+function faceCfgPublic() {
+  return {
+    passPercent: FACE_CFG.passPercent,
+    dims: {
+      128: { label: DESC_SPECS[128].label, threshold: DESC_SPECS[128].threshold, passPercent: FACE_CFG.passPercent },
+      1024: { label: DESC_SPECS[1024].label, threshold: DESC_SPECS[1024].threshold, passPercent: FACE_CFG.passPercent }
+    }
+  };
+}
 const MAX_MATCH_FRAMES = 8;       // 单次请求最多使用帧数（多帧取最优）
 const DESCRIPTOR_LEN = 128;
 const DESCRIPTOR_LENS = [128, 1024];
@@ -553,6 +627,7 @@ export async function onRequest(context) {
   }
 
   const kv = kvOf(env);
+  await loadFaceCfg(kv);
   if (!kv) {
     return bad('KV_UNAVAILABLE',
       '服务端人脸存储未配置：请在 Cloudflare Pages 项目 → Settings → Bindings 绑定一个 KV 命名空间，变量名使用 '
@@ -568,6 +643,23 @@ export async function onRequest(context) {
   }
   const ua = request.headers.get('User-Agent') || body.ua || '';
   const ip = request.headers.get('CF-Connecting-IP') || '';
+
+  /* ---- 扫脸阈值读取（公开只读）：前端据此显示「重合度 ≥ N% 即通过」 ---- */
+  if (action === 'config' || action === 'face-config') {
+    if (request.method === 'POST') {
+      // 保存阈值：仅后台管理员
+      const guardFail = await adminGuard(request, env);
+      if (guardFail) return guardFail;
+      const saved = applyFaceCfg(body || {});
+      try {
+        if (kv) await kv.put(FACE_CFG_KEY, JSON.stringify(saved));
+      } catch (e) {
+        return bad('KV_WRITE_FAIL', '阈值已在本实例生效，但写入 KV 失败：' + (e && e.message ? e.message : e), 500);
+      }
+      return json({ ok: true, config: faceCfgPublic() });
+    }
+    return json({ ok: true, config: faceCfgPublic() });
+  }
 
   /* ---- 设备状态查询：登录页据此决定"直接扫脸"还是"先验证手机号" ---- */
   if (action === 'status') {
@@ -949,7 +1041,7 @@ export async function onRequest(context) {
 
     /* 有效期 / 强制重提闸门：不通过就要求重新拍照，不允许继续登录 */
   const aging = faceAging(bestFace);
-  if (aging.forceReface || aging.expired) {
+  if (aging.forceReface) { /* 过期只提示重采，不再阻塞登录（此前"能录入不能登录"的主因之一） */
     return json({
       ok: false,
       error: aging.forceReface ? 'face_reface_required' : 'face_expired',
@@ -1078,7 +1170,17 @@ export async function onRequest(context) {
       const idx = await kv.get(ADMIN_LIST_KEY, 'json');
       if (idx && Array.isArray(idx.users)) uids = idx.users.map(x => x && x.uid).filter(Boolean);
     } catch (e) {}
-    if (uids.length > 30) uids = uids.slice(0, 30);
+    /* 本机已登记账号置顶：用户量大时（清单超过枚举上限）也能第一时间比到本人 */
+    try {
+      const selfId = url.searchParams.get('deviceId') || body.deviceId || '';
+      const selfDev = selfId ? await readDevice(kv, selfId) : null;
+      if (selfDev && selfDev.uid) {
+        uids = uids.filter(function (u) { return u !== selfDev.uid; });
+        uids.unshift(selfDev.uid);
+      }
+    } catch (e) {}
+    const UID_SCAN_LIMIT = 200;
+    if (uids.length > UID_SCAN_LIMIT) uids = uids.slice(0, UID_SCAN_LIMIT);
     if (!uids.length) {
       try {
         let cursor;
@@ -1089,7 +1191,7 @@ export async function onRequest(context) {
             if (uid && uids.indexOf(uid) < 0) uids.push(uid);
           }
           cursor = page.list_complete ? null : page.cursor;
-        } while (cursor && uids.length < 30);
+        } while (cursor && uids.length < UID_SCAN_LIMIT);
       } catch (e) {}
     }
     if (!uids.length) {
@@ -1149,7 +1251,7 @@ export async function onRequest(context) {
         ok: false,
         error: 'face_mismatch',
         hint: lowQuality
-          ? '重合度 ' + pctNow + '%，还没到通过线 80%。请正对镜头、光线亮一点，点「拍一张照片」再扫一次'
+          ? '重合度 ' + pctNow + '%，还没到通过线 ' + spec.passPercent + '%。请正对镜头、光线亮一点，点「拍一张照片」再扫一次'
           : '这张照片和已绑定的人脸差得比较远（重合度 ' + pctNow + '%）。可能不是同一张脸，或光线太暗、角度太偏；请正对镜头重拍一张，也可以先用手机号验证码登录一次，之后这台设备就能直接扫脸了',
         score: Number(best.toFixed(4)),
         threshold: spec.threshold,
@@ -1163,7 +1265,7 @@ export async function onRequest(context) {
     }
 
     const aging = faceAging(bestFace);
-    if (aging.forceReface || aging.expired) {
+    if (aging.forceReface) { /* 过期只提示重采，不再阻塞登录（此前"能录入不能登录"的主因之一） */
       return json({
         ok: false,
         error: aging.forceReface ? 'face_reface_required' : 'face_expired',

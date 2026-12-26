@@ -5695,6 +5695,97 @@ function initHeroBanner() {
   let slides = [];
   let dots = [];
 
+  /* 首屏配图守护：
+   * 1) 站内飞机剪影兜底（不含任何站点字样，替换掉原先蓝色渐变「收藏馆」占位图）
+   * 2) src 被外部逻辑改写成 data: 占位图时，立刻恢复真实飞机照片
+   * 3) 真实照片加载失败才降级到剪影，且只降一次 */
+  const HERO_SKELETON = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">' +
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="#0b1d33"/><stop offset="1" stop-color="#123a52"/></linearGradient></defs>' +
+    '<rect width="800" height="600" fill="url(#g)"/>' +
+    '<circle cx="400" cy="300" r="228" fill="none" stroke="#7dd3fc" stroke-opacity="0.16" stroke-width="2"/>' +
+    '<circle cx="400" cy="300" r="170" fill="none" stroke="#7dd3fc" stroke-opacity="0.1" stroke-width="1.5"/>' +
+    '<g fill="#e8f5ff" opacity="0.93" transform="translate(400 300) rotate(-18)">' +
+    '<path d="M0,-150 L16,-150 L26,-30 L150,40 L150,66 L26,26 L20,120 L58,150 L58,172 L0,156 ' +
+    'L-58,172 L-58,150 L-20,120 L-26,26 L-150,66 L-150,40 L-26,-30 Z"/></g></svg>'
+  );
+
+  function heroCoverOf(a) {
+    const covers = window.__gcHeroCovers || {};
+    const custom = covers && (covers[a.id] || covers[String(a.id)]);
+    const url = custom || proxyUrl(a.image) || '';
+    return String(url);
+  }
+
+  // 首屏背景层 404 兜底：封面挂了也换站内飞机剪影，避免空背景/站点名占位图
+  function guardHeroBg(bg, cover) {
+    if (!bg) return;
+    bg.style.backgroundImage = 'url(' + JSON.stringify(HERO_SKELETON) + ')';
+    if (!cover) return;
+    var probe = new Image();
+    probe.onerror = function () {
+      bg.style.backgroundImage = 'url(' + JSON.stringify(HERO_SKELETON) + ')';
+      bg.setAttribute('data-fallback', '1');
+    };
+    probe.onload = function () {
+      if (!probe.naturalWidth) { probe.onerror(); return; }
+      bg.style.backgroundImage = 'url(' + JSON.stringify(cover) + ')';
+      bg.removeAttribute('data-fallback');
+    };
+    probe.src = cover;
+    setTimeout(function () { if (probe.complete && !probe.naturalWidth) probe.onerror(); }, 2500);
+  }
+
+  function guardHeroImg(img) {
+    if (!img) return;
+    var real = img.getAttribute('data-real') || img.getAttribute('src') || '';
+    img.setAttribute('data-real', real);
+    function toSkeleton() {
+      if (img.getAttribute('src') !== HERO_SKELETON) {
+        img.setAttribute('src', HERO_SKELETON);
+      }
+      img.setAttribute('data-fallback', '1');
+      img.style.display = '';
+      img.style.opacity = '1';
+      img.style.visibility = 'visible';
+    }
+    function check() {
+      if (img.complete && !img.naturalWidth) toSkeleton();
+    }
+    img.onerror = function () { toSkeleton(); };
+    img.onload = function () {
+      if (!img.naturalWidth) { toSkeleton(); return; }
+      img.setAttribute('data-fallback', '0');
+      var d = img.getAttribute('data-real');
+      if (!d) img.setAttribute('data-real', img.getAttribute('src') || '');
+    };
+    // 图片已在缓存中失败（不会触发 error）时立即兜底
+    check();
+    setTimeout(check, 1200);
+    setTimeout(check, 3500);
+    // 阻止外部把 src 改写成站点占位图（蓝渐变「民航科技收藏馆」）
+    if (!img.__gcHeroObs && typeof MutationObserver !== 'undefined') {
+      try {
+        img.__gcHeroObs = new MutationObserver(function () {
+          var cur = img.getAttribute('src') || '';
+          if (!cur) return;
+          if (cur === HERO_SKELETON) return;
+          var d = img.getAttribute('data-real') || '';
+          if (d && cur !== d) {
+            img.setAttribute('src', d);
+            return;
+          }
+          if (/^svg\+xml/i.test(cur) && cur.indexOf('HERO_SKELETON') === -1) {
+            var isPlaceholder = cur.indexOf('%E6%B0%91%E8%88%AA') >= 0 || cur.indexOf('民航') >= 0;
+            if (isPlaceholder) img.setAttribute('src', HERO_SKELETON);
+          }
+        });
+        img.__gcHeroObs.observe(img, { attributes: true, attributeFilter: ['src'] });
+      } catch (e) {}
+    }
+  }
+
   // 按机型列表重建 slides / dots（首次渲染与「换一批」复用同一套逻辑）
   function buildSlides(list) {
     Array.prototype.forEach.call(banner.querySelectorAll('.hero-slide'), function(s) {
@@ -5706,8 +5797,9 @@ function initHeroBanner() {
     list.forEach(function(a, i) {
       const slide = document.createElement('div');
       slide.className = 'hero-slide' + (i === 0 ? ' active' : '');
+      const cover = heroCoverOf(a);
       slide.innerHTML =
-        '<div class="hero-bg" style="background-image:url(' + proxyUrl(a.image) + ')"></div>' +
+        '<div class="hero-bg" style="background-image:url(&quot;' + HERO_SKELETON + '&quot;)"></div>' +
         '<div class="hero-content">' +
           '<div class="hero-text">' +
             '<h2>' + t(a.name) + '</h2>' +
@@ -5715,9 +5807,13 @@ function initHeroBanner() {
             '<div class="hero-desc">' + t(a.desc) + '</div>' +
           '</div>' +
           '<div class="hero-image">' +
-            '<img src="' + proxyUrl(a.image) + '" alt="' + t(a.name) + '" onerror="this.style.display=\'none\'">' +
+            '<img src="' + cover + '" data-real="' + cover + '" alt="' + t(a.name) + '" loading="eager" decoding="async">' +
           '</div>' +
         '</div>';
+      const heroImg = slide.querySelector('.hero-image img');
+      if (heroImg) guardHeroImg(heroImg);
+      var heroBg = slide.querySelector('.hero-bg');
+      if (heroBg) guardHeroBg(heroBg, cover);
       slide.addEventListener('click', function() { openDetail(a.id); });
       banner.insertBefore(slide, dotsContainer);
 

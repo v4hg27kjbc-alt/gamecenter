@@ -553,3 +553,409 @@
   transition: opacity .5s ease;
 }
 .gc-xmas-intro-fs.gc-xmas-fs-out { opacity: 0; }
+
+
+/* ============ 节日专属头像框（圣诞主题，v3） ============ */
+.gc-xmas-frame-host { position: relative; }
+
+.gc-xmas-frame {
+  position: absolute;
+  inset: -8%;
+  pointer-events: none;
+  z-index: 3;
+  display: block;
+}
+
+.gc-xmas-frame .gcf-halo {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2.5px solid transparent;
+  background:
+    linear-gradient(transparent, transparent) padding-box,
+    conic-gradient(from 0deg, #e23b3b, #f7c948, #7ad3a1, #e23b3b) border-box;
+  -webkit-mask: none;
+  animation: gcfSpin 6s linear infinite;
+  box-shadow: 0 0 10px rgba(226, 59, 59, .35), 0 0 18px rgba(247, 201, 72, .22) inset;
+}
+
+.gc-xmas-frame .gcf-cap {
+  position: absolute;
+  top: -22%;
+  left: 50%;
+  width: 46%;
+  height: 34%;
+  transform: translateX(-52%) rotate(-12deg);
+  background: linear-gradient(160deg, #e23b3b, #b21f1f);
+  border-radius: 60% 60% 15% 15% / 80% 80% 20% 20%;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .25);
+}
+.gc-xmas-frame .gcf-cap::after {
+  content: "";
+  position: absolute;
+  right: -10%;
+  bottom: -8%;
+  width: 34%;
+  height: 42%;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, .8);
+}
+.gc-xmas-frame .gcf-cap::before {
+  content: "";
+  position: absolute;
+  left: -4%;
+  right: 0;
+  bottom: -10%;
+  height: 30%;
+  border-radius: 6px;
+  background: #fff;
+  opacity: .95;
+}
+
+.gc-xmas-frame .gcf-snow {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, .9);
+  opacity: .9;
+  animation: gcfFlake 3.6s ease-in-out infinite;
+}
+.gc-xmas-frame .gcf-snow.s1 { top: 6%;  left: 12%; animation-delay: 0s; }
+.gc-xmas-frame .gcf-snow.s2 { top: 58%; right: 6%; animation-delay: .9s; }
+.gc-xmas-frame .gcf-snow.s3 { bottom: 8%; left: 30%; animation-delay: 1.8s; }
+
+.gc-xmas-frame .gcf-star {
+  position: absolute;
+  font-size: 9px;
+  color: #f7c948;
+  text-shadow: 0 0 6px rgba(247, 201, 72, .9);
+  animation: gcfTwinkle 2.4s ease-in-out infinite;
+}
+.gc-xmas-frame .gcf-star.st1 { top: 2%; right: 6%; }
+.gc-xmas-frame .gcf-star.st2 { bottom: 4%; left: 8%; animation-delay: 1.1s; }
+
+@keyframes gcfSpin { to { transform: rotate(360deg); } }
+@keyframes gcfFlake {
+  0%, 100% { transform: translateY(0); opacity: .35; }
+  50% { transform: translateY(6px); opacity: 1; }
+}
+@keyframes gcfTwinkle {
+  0%, 100% { transform: scale(.8); opacity: .5; }
+  50% { transform: scale(1.25); opacity: 1; }
+}
+
+/* 未登录：头像旁「领取」入口 */
+.gc-xmas-gift-entry {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  z-index: 4;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 59, 59, .55);
+  color: #fff;
+  background: linear-gradient(135deg, #e23b3b, #c02a2a);
+  box-shadow: 0 2px 8px rgba(226, 59, 59, .35);
+  cursor: pointer;
+  animation: gcfEntry 2.6s ease-in-out infinite;
+}
+.gc-xmas-gift-entry:hover { filter: brightness(1.08); }
+@keyframes gcfEntry {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+/* ============ 领取成功预览动画弹层 ============ */
+.gc-gift-card {
+  animation: gcgPop .46s cubic-bezier(.2, 1.3, .4, 1) both;
+  text-align: center;
+}
+.gcg-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  font-size: 10px;
+  letter-spacing: 1.6px;
+  border-radius: 999px;
+  color: #f7c948;
+  border: 1px solid rgba(247, 201, 72, .5);
+  margin-bottom: 14px;
+}
+.gcg-stage {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  margin: 0 auto 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gcg-ava {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  object-fit: cover;
+  position: relative;
+  z-index: 2;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+}
+.gcg-ava-ph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40px;
+  background: rgba(255, 255, 255, .08);
+}
+.gcg-frame-demo {
+  position: absolute;
+  inset: -6px;
+  z-index: 3;
+  pointer-events: none;
+  animation: gcgFrameIn .7s .25s cubic-bezier(.2, 1.4, .4, 1) both;
+}
+.gcg-frame-demo .gcf-halo {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  background:
+    linear-gradient(transparent, transparent) padding-box,
+    conic-gradient(from 0deg, #e23b3b, #f7c948, #7ad3a1, #e23b3b) border-box;
+  animation: gcfSpin 5s linear infinite;
+  box-shadow: 0 0 14px rgba(226, 59, 59, .4);
+}
+.gcg-frame-demo .gcf-cap {
+  position: absolute;
+  top: -20%;
+  left: 50%;
+  width: 46%;
+  height: 34%;
+  transform: translateX(-52%) rotate(-12deg);
+  background: linear-gradient(160deg, #e23b3b, #b21f1f);
+  border-radius: 60% 60% 15% 15% / 80% 80% 20% 20%;
+}
+.gcg-frame-demo .gcf-cap::after {
+  content: "";
+  position: absolute;
+  right: -10%;
+  bottom: -8%;
+  width: 34%;
+  height: 42%;
+  border-radius: 50%;
+  background: #fff;
+}
+.gcg-frame-demo .gcf-star {
+  position: absolute;
+  font-size: 11px;
+  color: #f7c948;
+  animation: gcfTwinkle 2s ease-in-out infinite;
+}
+.gcg-frame-demo .gcf-star.st1 { top: 0; right: 4%; }
+.gcg-frame-demo .gcf-star.st2 { bottom: 2%; left: 2%; animation-delay: .8s; }
+
+.gcg-ring-a, .gcg-ring-b {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgba(247, 201, 72, .35);
+  animation: gcgPulse 2.6s ease-out infinite;
+}
+.gcg-ring-a { inset: 0; }
+.gcg-ring-b { inset: 0; animation-delay: 1.3s; }
+.gcg-stage-lock .gcg-lock {
+  position: absolute;
+  right: 6px;
+  bottom: 8px;
+  z-index: 4;
+  font-size: 18px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .4));
+}
+.gcg-flake {
+  position: absolute;
+  color: #fff;
+  opacity: .8;
+  font-size: 12px;
+  animation: gcgFall 3.2s linear infinite;
+}
+.gcg-flake.f1 { left: 6%;  top: 0;  animation-delay: 0s; }
+.gcg-flake.f2 { right: 8%; top: 4%; animation-delay: .8s; }
+.gcg-flake.f3 { left: 18%; top: 8%; animation-delay: 1.6s; }
+.gcg-flake.f4 { right: 16%; top: 0; color: #f7c948; animation-delay: 2.2s; }
+
+.gcg-title {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  background: linear-gradient(92deg, #fff, #f7c948 60%, #fff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.gcg-sub {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  opacity: .82;
+}
+
+@keyframes gcgPop {
+  0% { transform: scale(.86) translateY(10px); opacity: 0; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+@keyframes gcgFrameIn {
+  0% { transform: scale(1.5) rotate(-14deg); opacity: 0; }
+  100% { transform: scale(1) rotate(0); opacity: 1; }
+}
+@keyframes gcgPulse {
+  0% { transform: scale(.9); opacity: .55; }
+  100% { transform: scale(1.32); opacity: 0; }
+}
+@keyframes gcgFall {
+  0% { transform: translateY(-6px) rotate(0); opacity: 0; }
+  30% { opacity: .9; }
+  100% { transform: translateY(26px) rotate(90deg); opacity: 0; }
+}
+
+/* ============ 墨白主题适配：节日素材不再与灰阶打架 ============ */
+body.theme-ink .gc-xmas-frame .gcf-halo,
+body.theme-ink .gcg-frame-demo .gcf-halo {
+  background:
+    linear-gradient(transparent, transparent) padding-box,
+    conic-gradient(from 0deg, #b91c1c, #d4d4d4, #b91c1c) border-box;
+  box-shadow: 0 0 8px rgba(0, 0, 0, .22);
+}
+body.theme-ink .gc-xmas-frame .gcf-cap,
+body.theme-ink .gcg-frame-demo .gcf-cap {
+  background: linear-gradient(160deg, #b91c1c, #7f1d1d);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+}
+body.theme-ink .gc-xmas-frame .gcf-star,
+body.theme-ink .gcg-frame-demo .gcf-star {
+  color: #e5e5e5;
+  text-shadow: none;
+}
+body.theme-ink .gc-xmas-frame .gcf-snow { background: #f5f5f5; box-shadow: none; }
+body.theme-ink .gc-xmas-gift-entry {
+  background: #171717;
+  border-color: #404040;
+  color: #fafafa;
+  box-shadow: none;
+  animation: none;
+}
+body.theme-ink .gc-gift-card {
+  background: #0f0f0f;
+  border: 1px solid #2a2a2a;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, .6);
+}
+body.theme-ink .gcg-badge { color: #d4d4d4; border-color: #3a3a3a; }
+body.theme-ink .gcg-title {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #fafafa;
+}
+body.theme-ink .gcg-sub { color: #a3a3a3; opacity: 1; }
+body.theme-ink .gcg-ring-a,
+body.theme-ink .gcg-ring-b { border-color: rgba(255, 255, 255, .18); }
+body.theme-ink .gcg-frame-demo .gcf-cap::after { background: #e5e5e5; }
+body.theme-ink .gcg-flake { color: #d4d4d4; opacity: .55; }
+body.theme-ink .gcg-flake.f4 { color: #d4d4d4; }
+body.theme-ink .gc-xmas-banner {
+  background: #141414;
+  border-color: #2e2e2e;
+  color: #e5e5e5;
+}
+body.theme-ink .gc-xmas-btn.primary {
+  background: #fafafa;
+  color: #0a0a0a;
+  border-color: #fafafa;
+}
+body.theme-ink .gc-xmas-btn.ghost {
+  background: transparent;
+  color: #d4d4d4;
+  border-color: #3a3a3a;
+}
+body.theme-ink .gc-xmas-music { background: #141414; border-color: #2e2e2e; color: #e5e5e5; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gc-xmas-frame .gcf-halo,
+  .gc-xmas-frame .gcf-snow,
+  .gc-xmas-frame .gcf-star,
+  .gc-gift-card,
+  .gcg-frame-demo,
+  .gcg-ring-a, .gcg-ring-b,
+  .gcg-flake,
+  .gc-xmas-gift-entry { animation: none !important; }
+}
+
+/* ---------- 墨白主题二次收敛：去掉暖金高饱和，统一灰阶 + 暗红点缀 ---------- */
+body.theme-ink .gc-xmas-shuffle {
+  color: #e5e5e5; border-color: rgba(255, 255, 255, .24);
+  background: rgba(20, 20, 20, .86); box-shadow: none;
+}
+body.theme-ink .gc-xmas-shuffle:hover {
+  background: rgba(38, 38, 38, .92); border-color: rgba(255, 255, 255, .4);
+  transform: none;
+}
+body.theme-ink .gc-xmas-shuffle svg { filter: grayscale(1) brightness(1.7); }
+body.theme-ink .gc-xmas-music:hover { border-color: rgba(255, 255, 255, .34); box-shadow: none; transform: none; }
+body.theme-ink .gc-xmas-music.playing { border-color: rgba(255, 255, 255, .3); }
+body.theme-ink .gc-xmas-music .gcx-eq i { background: #d4d4d4; }
+body.theme-ink .gc-xmas-music .gcx-label { color: #e5e5e5; }
+body.theme-ink .gc-xmas-banner .gcb-ico,
+body.theme-ink .gc-xmas-banner .gcx-snow { filter: grayscale(1); }
+body.theme-ink .gc-xmas-banner a,
+body.theme-ink .gc-xmas-banner .gcb-link { color: #d4d4d4; border-color: #3a3a3a; }
+body.theme-ink .gc-xmas-card {
+  background: #0f0f0f; border: 1px solid #2a2a2a; box-shadow: 0 18px 46px rgba(0, 0, 0, .62);
+}
+body.theme-ink .gc-xmas-card .gc-xmas-btn.primary {
+  background: #fafafa; color: #0a0a0a; border-color: #fafafa; box-shadow: none;
+}
+body.theme-ink .gc-xmas-card .gc-xmas-btn.ghost {
+  background: transparent; color: #d4d4d4; border-color: #3a3a3a;
+}
+body.theme-ink .gcx-tier { background: linear-gradient(160deg, #2a2a2a, #141414); border-color: #383838; }
+body.theme-ink .gcx-star { color: #e5e5e5; text-shadow: none; }
+body.theme-ink .gcx-orn { box-shadow: none; }
+body.theme-ink .gcx-orn.o1 { background: #b91c1c; }
+body.theme-ink .gcx-orn.o2 { background: #d4d4d4; }
+body.theme-ink .gcx-orn.o3 { background: #7f1d1d; }
+body.theme-ink .gc-xmas-tree .gcx-trunk { background: #3a3a3a; }
+body.theme-ink .gc-xmas-gift-entry:hover { background: #262626; }
+/* 头像戴上节日框时的轻微弹跳提示 */
+.gc-xmas-frame-host.gc-xmas-pop .gc-xmas-frame { animation: gcxFramePop .65s cubic-bezier(.2, 1.4, .4, 1) 2; }
+.gc-xmas-frame-host { position: relative; }
+@keyframes gcxFramePop {
+  0% { transform: scale(.86); }
+  55% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+/* 头像包裹层：让节日框/花环精准贴合头像（64×64），不再撑满整行 */
+.gc-xmas-ava-wrap {
+  position: relative; display: inline-block; flex: 0 0 auto;
+  line-height: 0; border-radius: 50%; vertical-align: middle;
+}
+.gc-xmas-ava-wrap > .gc-pf-avatar,
+.gc-xmas-ava-wrap > img { display: block; width: 64px; height: 64px; }
+.gc-xmas-ava-wrap .gc-xmas-frame,
+.gc-xmas-ava-wrap .gc-xmas-ring { inset: -9%; }
+.gc-xmas-ring-host .gc-xmas-ring { pointer-events: none; }
+
+/* 未登录时右上角停靠的领取入口 */
+.gc-xmas-gift-entry.is-dock {
+  position: static; display: inline-flex; align-items: center; gap: 4px;
+  height: 28px; padding: 0 10px; margin-left: 6px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .28); background: rgba(20, 20, 20, .86);
+  color: #fafafa; font-size: 12px; line-height: 1; cursor: pointer; white-space: nowrap;
+  animation: none; box-shadow: none;
+}
+.gc-xmas-gift-entry.is-dock:hover { background: rgba(38, 38, 38, .95); }
+.gc-xmas-ava-wrap .gcf-star, .gc-xmas-frame .gcf-star { line-height: 1; }
+
+.gc-xmas-frame .gcf-snow.s3 { background: #ffffff; box-shadow: 0 0 5px rgba(255, 255, 255, .85); }
