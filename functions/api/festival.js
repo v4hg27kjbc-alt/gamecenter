@@ -31,8 +31,8 @@ export const DEFAULT_CONFIG = {
   startAt: '2026-12-31T00:00',
   endAt: '2027-01-03T23:59',
   annually: false,
-  /* 一次性统一上架标记（ISO 时间）：写入后不再重复执行，后台面板可查看上架记录 */
-  publishedOnce: '',
+  /* 统一上架版本号：低于当前值时才执行一次全量上架，写回后不再重复 */
+  publishRev: 2,
   intro: {
     on: true,
     plane: true,
@@ -227,7 +227,7 @@ export function normalizeConfig(raw) {
     startAt: atStr(r.startAt) || atStr(d.startAt) || '',
     endAt: atStr(r.endAt) || atStr(d.endAt) || '',
     annually: bool(r.annually, d.annually),
-    publishedOnce: str(r.publishedOnce, 40) || '',
+    publishRev: num(r.publishRev, 0, 0, 999),
     updatedAt: str(r.updatedAt, 40) || ''
   };
 
@@ -445,12 +445,15 @@ async function kvGet(env) {
 }
 
 
-/* 一次性统一上架：把「横幅 / 公告 / 广告」中 enabled=false 的条目恢复上线。
-   不做商品与 AI 入口（涉及定价与额度，误上线有业务风险，交由后台面板手动勾选模块执行）。 */
+/* 统一上架：把五个内容模块里 enabled=false 的条目恢复上线（节日总控的开关由自身配置决定）。
+   只在配置里的 publishRev 低于 CURRENT 时执行一次，避免每次访问都扫 KV。 */
+const PUB_REV = 2;
 const PUB_ONCE = [
   { key: 'site:banners:v1', name: '横幅' },
   { key: 'site:notices:v1', name: '公告' },
-  { key: 'site:ads:v1', name: '广告' }
+  { key: 'site:ads:v1', name: '广告' },
+  { key: 'site:products:v1', name: '商品' },
+  { key: 'ai:entries:v1', name: 'AI 入口', listKey: 'entries' }
 ];
 
 async function publishOnce(env) {
@@ -465,14 +468,15 @@ async function publishOnce(env) {
       let parsed = null;
       try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
       if (!parsed) { done.push({ name: m.name, count: 0, note: '数据格式异常，跳过' }); continue; }
-      const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.items) ? parsed.items : null);
+      const lk = m.listKey || 'items';
+      const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed[lk]) ? parsed[lk] : null);
       if (!items || !items.length) { done.push({ name: m.name, count: 0, note: '无条目' }); continue; }
       let n = 0;
       items.forEach(function (it) { if (it && it.enabled === false) { it.enabled = true; n++; } });
       if (!n) { done.push({ name: m.name, count: 0 }); continue; }
       let val;
       if (Array.isArray(parsed)) val = items;
-      else { parsed.items = items; parsed.updatedAt = Date.now(); if (parsed.v === undefined) parsed.v = 2; val = parsed; }
+      else { parsed[lk] = items; parsed.updatedAt = m.listKey ? nowIso() : Date.now(); if (parsed.v === undefined && !m.listKey) parsed.v = 2; val = parsed; }
       await kv.put(m.key, JSON.stringify(val));
       done.push({ name: m.name, count: n });
     } catch (e) {
@@ -503,16 +507,16 @@ export async function onRequestGet(context) {
   const store = await kvGet(env);
   const cfg = store.config;
   /* 首次读取执行一次统一上架（写标记后不再重复；KV 为空时只落标记，不改任何条目） */
-  if (!cfg.publishedOnce && store.available && env && env.NEWS_KV) {
+  if ((cfg.publishRev || 0) < PUB_REV && store.available && env && env.NEWS_KV) {
     try {
       const done = await publishOnce(env);
-      cfg.publishedOnce = nowIso();
+      cfg.publishRev = PUB_REV;
       await env.NEWS_KV.put(KV_KEY, JSON.stringify(cfg));
       try {
         const prev = await env.NEWS_KV.get('site:publish-log:v1', 'json');
         const log = Array.isArray(prev) ? prev : [];
         log.unshift({
-          at: cfg.publishedOnce,
+          at: nowIso(),
           atLocal: toBeijingIso(Date.now()),
           changed: done.reduce(function (a, x) { return a + (x.count || 0); }, 0),
           modules: done.map(function (x) { return { id: '', name: x.name, changed: x.count || 0, total: 0, skipped: x.note || '', error: x.error || '' }; })
