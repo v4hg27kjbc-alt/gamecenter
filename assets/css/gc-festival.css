@@ -1453,3 +1453,110 @@ body.theme-ink .gc-ny-collect .gcnc-tip { color: #9a9a9a; }
   }
   .gc-ny-collect .gcnc-item.lit { animation: none !important; }
 }
+
+/* ============================================================
+   元旦烟花秀（站内彩蛋）：询问卡 → 全屏遮罩展开 → 收尾卡
+   仅作用于 .gcnf-* 新类，节日开关关闭时这些节点根本不会创建
+   ============================================================ */
+.gcnf-ask-mask { z-index: 99995; }
+.gcnf-ask {
+  position: relative;
+  width: min(92vw, 430px);
+  padding: 30px 22px 18px;
+  border-radius: 22px;
+  text-align: center;
+  color: #fff;
+  background: radial-gradient(130% 100% at 50% -10%, #341636 0%, #1a0d22 48%, #0a0712 100%);
+  border: 1px solid rgba(255, 214, 120, .34);
+  box-shadow: 0 26px 70px rgba(0, 0, 0, .62), 0 0 70px rgba(255, 176, 80, .16);
+  opacity: 0;
+  transform: translateY(20px) scale(.9);
+  transition: opacity .34s cubic-bezier(.2, .9, .3, 1), transform .42s cubic-bezier(.2, .9, .28, 1.02);
+  overflow: hidden;
+}
+.gcnf-ask.in { opacity: 1; transform: translateY(0) scale(1); }
+.gcnf-ask-glow {
+  position: absolute; left: 50%; top: -70px; width: 260px; height: 200px; margin-left: -130px;
+  background: radial-gradient(circle, rgba(255, 190, 90, .34), rgba(255, 120, 160, .12) 45%, transparent 70%);
+  filter: blur(6px); pointer-events: none;
+  animation: gcnfGlow 4.2s ease-in-out infinite;
+}
+@keyframes gcnfGlow { 0%, 100% { opacity: .55; transform: scale(1); } 50% { opacity: .95; transform: scale(1.08); } }
+.gcnf-ask-badge {
+  display: inline-block; margin-bottom: 10px; padding: 3px 12px; border-radius: 999px;
+  font: 700 11px/1.6 -apple-system, "PingFang SC", sans-serif; letter-spacing: .28em; text-indent: .28em;
+  color: #ffe6a8; background: rgba(255, 190, 80, .12); border: 1px solid rgba(255, 214, 120, .34);
+}
+.gcnf-ask-title {
+  margin: 6px 0 10px; font: 800 21px/1.3 -apple-system, "PingFang SC", sans-serif;
+  background: linear-gradient(180deg, #fff6da, #ffcf72 70%, #ffab4d);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.gcnf-ask-text { margin: 0 0 12px; font-size: 13.5px; line-height: 1.7; color: rgba(255, 255, 255, .78); }
+.gcnf-ask-tip {
+  display: flex; align-items: flex-start; gap: 8px; text-align: left;
+  margin: 0 0 16px; padding: 10px 12px; border-radius: 12px;
+  font-size: 12.5px; line-height: 1.6; color: #ffe2b0;
+  background: rgba(255, 176, 80, .1); border: 1px solid rgba(255, 200, 120, .26);
+}
+.gcnf-ask-ico { flex: none; font-size: 13px; color: #ffc65c; }
+.gcnf-ask-actions { display: flex; gap: 10px; }
+.gcnf-ask-actions .gc-xmas-btn { flex: 1; }
+.gcnf-ask-foot { margin-top: 14px; font-size: 10.5px; letter-spacing: .18em; color: rgba(255, 255, 255, .34); }
+
+/* 全屏遮罩：从中间逐渐弹开（缩放 + 淡入） */
+.gcnf-mask {
+  position: fixed; inset: 0; z-index: 99993;
+  background: #04050e;
+  overflow: hidden;
+  opacity: 0;
+  transform: scale(.86);
+  transition: opacity .42s ease, transform .5s cubic-bezier(.2, .9, .25, 1);
+  will-change: opacity, transform;
+}
+.gcnf-mask.gcnf-in { opacity: 1; transform: scale(1); }
+.gcnf-mask.gcnf-out { opacity: 0; transform: scale(1.05); }
+.gcnf-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; cursor: crosshair; }
+.gcnf-ui { position: absolute; right: 14px; top: 14px; z-index: 6; display: flex; gap: 10px; }
+.gcnf-btn {
+  padding: 8px 14px; border-radius: 999px; cursor: pointer;
+  font: 600 12.5px/1 -apple-system, "PingFang SC", sans-serif; color: #fff;
+  background: rgba(20, 22, 40, .62); border: 1px solid rgba(255, 255, 255, .22);
+  backdrop-filter: blur(10px);
+  transition: background .2s, border-color .2s, transform .16s;
+}
+.gcnf-btn:hover { background: rgba(40, 44, 74, .78); border-color: rgba(255, 214, 120, .5); }
+.gcnf-btn:active { transform: scale(.96); }
+.gcnf-btn.off { color: rgba(255, 255, 255, .6); }
+.gcnf-close:hover { border-color: rgba(255, 140, 140, .6); }
+
+/* 收尾弹出动画 */
+.gcnf-finish {
+  position: absolute; left: 50%; top: 50%; z-index: 7;
+  width: min(90vw, 380px); padding: 26px 22px 20px;
+  transform: translate(-50%, -46%) scale(.86);
+  text-align: center; color: #fff; border-radius: 22px;
+  background: radial-gradient(120% 100% at 50% 0%, #3a1a34 0%, #180c1e 60%, #0a0712 100%);
+  border: 1px solid rgba(255, 214, 120, .38);
+  box-shadow: 0 26px 80px rgba(0, 0, 0, .7), 0 0 80px rgba(255, 180, 90, .2);
+  opacity: 0;
+  transition: opacity .4s ease, transform .52s cubic-bezier(.18, 1.05, .3, 1.08);
+}
+.gcnf-finish.in { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.gcnf-fin-year {
+  font: 800 12px/1.6 -apple-system, "PingFang SC", sans-serif; letter-spacing: .42em; text-indent: .42em;
+  color: #ffd478;
+}
+.gcnf-fin-title {
+  margin: 8px 0 10px;
+  font: 800 24px/1.25 -apple-system, "PingFang SC", sans-serif;
+  background: linear-gradient(180deg, #fff7dd, #ffcd6d 72%, #ff9f45);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.gcnf-fin-text { margin: 0 0 18px; font-size: 13px; line-height: 1.7; color: rgba(255, 255, 255, .76); }
+.gcnf-finish .gc-xmas-btn { min-width: 150px; }
+
+@media (max-width: 420px) {
+  .gcnf-ask-actions { flex-direction: column; }
+  .gcnf-fin-title { font-size: 21px; }
+}

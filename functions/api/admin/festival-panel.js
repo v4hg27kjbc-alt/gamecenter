@@ -120,7 +120,8 @@ async function buildPublish(kv) {
         { id: 'intro', name: '开场动画', enabled: !!(cfg.intro && cfg.intro.on) },
         { id: 'popup', name: '节日弹窗', enabled: !!(cfg.popup && cfg.popup.on) },
         { id: 'prop', name: '节日头像框', enabled: !!(cfg.prop && cfg.prop.on) },
-        { id: 'hero', name: '首屏换一批', enabled: !!(cfg.hero && cfg.hero.on) }
+        { id: 'hero', name: '首屏换一批', enabled: !!(cfg.hero && cfg.hero.on) },
+        { id: 'fireworks', name: '元旦烟花秀', enabled: !!(cfg.fireworksShow && cfg.fireworksShow.on) }
       ];
       const off = switches.filter(function (x) { return !x.enabled; }).length;
       totalOff += off;
@@ -156,12 +157,13 @@ async function publishModule(kv, module) {
     if (!cfg.popup.on) { cfg.popup.on = true; changed++; }
     if (!cfg.prop.on) { cfg.prop.on = true; changed++; }
     if (!cfg.hero.on) { cfg.hero.on = true; changed++; }
+    if (cfg.fireworksShow && !cfg.fireworksShow.on) { cfg.fireworksShow.on = true; changed++; }
     if (changed) {
       cfg.updatedAt = nowIso();
       await writeJson(kv, module.key, cfg);
     }
     result.changed = changed;
-    result.total = 6;
+    result.total = 7;
     return result;
   }
 
@@ -325,6 +327,46 @@ export async function onRequestPost(context) {
       windowStart: w.startMs ? isoMs(w.startMs) : '',
       windowEnd: w.endMs ? isoMs(w.endMs) : ''
     }, 200, request);
+  }
+
+  /* ---- 元旦烟花秀：实时上架/撤下、起止时刻、播放时长、自动询问、音量提醒文案 ---- */
+  if (action === 'fireworks') {
+    const cfg = normalizeConfig(await readJson(kv, FESTIVAL_KEY));
+    const src = (body && body.fireworks && typeof body.fireworks === 'object') ? body.fireworks : body;
+    const next = Object.assign({}, cfg.fireworksShow);
+    if (src.on !== undefined) next.on = !!src.on;
+    if (src.ask !== undefined) next.ask = !!src.ask;
+    if (src.allowGolden !== undefined) next.allowGolden = !!src.allowGolden;
+    const stAt = str(src.startAt, 16);
+    const enAt = str(src.endAt, 16);
+    if (stAt) {
+      const n = normAt(stAt);
+      if (!n) return fail('烟花秀开始时刻格式有误，应为 YYYY-MM-DDTHH:mm', 400, request);
+      next.startAt = n;
+      next.startDate = n.slice(0, 10);
+    }
+    if (enAt) {
+      const n = normAt(enAt);
+      if (!n) return fail('烟花秀结束时刻格式有误，应为 YYYY-MM-DDTHH:mm', 400, request);
+      next.endAt = n;
+      next.endDate = n.slice(0, 10);
+    }
+    if (src.durationMs !== undefined) {
+      const d = Number(src.durationMs);
+      if (!Number.isFinite(d) || d < 8000 || d > 180000) return fail('播放时长请填 8000-180000 毫秒', 400, request);
+      next.durationMs = Math.round(d);
+    }
+    if (src.title !== undefined) next.title = str(src.title, 40) || next.title;
+    if (src.askText !== undefined) next.askText = str(src.askText, 160);
+    if (src.volumeTip !== undefined) next.volumeTip = str(src.volumeTip, 120) || next.volumeTip;
+    if (next.startAt && next.endAt && next.endAt < next.startAt) return fail('烟花秀结束时刻不能早于开始时刻', 400, request);
+    cfg.fireworksShow = next;
+    cfg.updatedAt = nowIso();
+    await writeJson(kv, FESTIVAL_KEY, cfg);
+    const all = await buildAll(env);
+    all.action = 'fireworks';
+    all.fireworks = next;
+    return reply(all, 200, request);
   }
 
   /* ---- 定时窗口：自定义起止 / 延长上架 ---- */

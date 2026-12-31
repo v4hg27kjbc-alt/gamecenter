@@ -2229,6 +2229,31 @@ td.check-col { width: 34px; text-align: center; }
         </div>
 
         <div class="table-card" style="margin-bottom:16px">
+          <div class="pm-editor-title">元旦烟花秀 · 站内彩蛋</div>
+          <p class="sub-note" style="margin:6px 0 8px">元旦当天进站先问「要不要看」（含音量提醒），点「是」后遮罩从中间弹开播放烟花：星空 / 城市天际线 / 2027 金字 / 金色传说彩蛋（依次按 2 0 2 7 触发）。播放结束弹收尾卡再自动收起；关闭时停帧、释放音频、解绑监听，可反复开合。</p>
+          <div id="fwMsg" class="pm-hint" style="margin:0 0 10px"></div>
+          <div class="toolbar-actions" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+            <label class="pm-field" style="margin:0"><span>烟花秀开关</span>
+              <select id="fwOn" class="cp-soft"><option value="1">上架（站内可见）</option><option value="0">撤下（站内不出现）</option></select>
+            </label>
+            <label class="pm-field" style="margin:0"><span>自动询问</span>
+              <select id="fwAsk" class="cp-soft"><option value="1">开（进站先问）</option><option value="0">关（只上架不询问）</option></select>
+            </label>
+            <label class="pm-field" style="margin:0"><span>播放时长（秒）</span><input id="fwDur" class="cp-soft" maxlength="3" placeholder="45"></label>
+            <label class="pm-field" style="margin:0"><span>开始时刻（北京时间）</span><input id="fwStart" class="cp-soft" maxlength="16" placeholder="2027-01-01T00:00"></label>
+            <label class="pm-field" style="margin:0"><span>结束时刻（北京时间）</span><input id="fwEnd" class="cp-soft" maxlength="16" placeholder="2027-01-01T23:59"></label>
+          </div>
+          <label class="pm-field"><span>音量提醒文案（询问卡提示）</span><input id="fwTip" class="cp-soft" maxlength="120" placeholder="音量可能比较大，建议先把设备音量调小一点"></label>
+          <div class="toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+            <button class="btn btn-primary" id="fwSave" type="button">保存烟花秀</button>
+            <button class="btn btn-ghost" id="fwOnBtn" type="button">一键上架</button>
+            <button class="btn btn-ghost" id="fwOffBtn" type="button">一键撤下</button>
+            <button class="btn btn-ghost" id="fwReload" type="button">重新读取</button>
+          </div>
+          <div id="fwState" class="pm-hint" style="margin-top:8px"></div>
+        </div>
+
+        <div class="table-card" style="margin-bottom:16px">
           <div class="pm-editor-title">内容统一上架 · 范围与状态复查</div>
           <p class="sub-note" style="margin:6px 0 8px">扫描节日总控 / 横幅 / 广告 / 公告 / 商品 / AI 入口六个模块的未上架条目，一键上架并记录最近 20 次操作，可复查范围与结果。</p>
           <div id="fpmPubMsg" class="pm-hint" style="margin:0 0 10px"></div>
@@ -5255,6 +5280,7 @@ td.check-col { width: 34px; text-align: center; }
       FPM.data = d;
       fpmRenderSchedule(d.schedule || {});
       fpmRenderMats(d.config || {});
+      fpmRenderFireworks(d.config || {});
       fpmRenderCal();
       fpmRenderPublish(d.publish || {});
       fpmRenderLog(d.log || []);
@@ -5582,6 +5608,64 @@ td.check-col { width: 34px; text-align: center; }
     });
   }
 
+  function fpmMsg2(id, t, bad) {
+    var box = fpmEl(id);
+    if (!box) return;
+    box.textContent = t;
+    box.style.color = bad ? '#e35b5b' : '';
+  }
+
+  function fpmFwState(f) {
+    var box = fpmEl('fwState');
+    if (!box) return;
+    f = f || {};
+    var on = f.on !== false, ask = f.ask !== false;
+    var label = on ? (ask ? '当前：已上架 · 进站会自动询问' : '当前：已上架 · 只上架不询问') : '当前：已撤下 · 站内不出现';
+    box.textContent = label + ' · 窗口 ' + (f.startAt || '未填') + ' ~ ' + (f.endAt || '未填') +
+      ' · 时长 ' + Math.round((f.durationMs || 45000) / 1000) + ' 秒';
+  }
+
+  function fpmRenderFireworks(cfg) {
+    var f = (cfg && cfg.fireworksShow) || {};
+    var on = fpmEl('fwOn'); if (on) on.value = f.on === false ? '0' : '1';
+    var ask = fpmEl('fwAsk'); if (ask) ask.value = f.ask === false ? '0' : '1';
+    var du = fpmEl('fwDur'); if (du) du.value = String(Math.round((f.durationMs || 45000) / 1000));
+    var st = fpmEl('fwStart'); if (st) st.value = f.startAt || '';
+    var en = fpmEl('fwEnd'); if (en) en.value = f.endAt || '';
+    var tip = fpmEl('fwTip'); if (tip) tip.value = f.volumeTip || '';
+    fpmFwState(f);
+  }
+
+  function fpmCollectFireworks() {
+    var on = fpmEl('fwOn'), ask = fpmEl('fwAsk'), du = fpmEl('fwDur');
+    var st = fpmEl('fwStart'), en = fpmEl('fwEnd'), tip = fpmEl('fwTip');
+    var sec = Number(du && du.value);
+    var out = {
+      on: (on && on.value) === '1',
+      ask: (ask && ask.value) === '1',
+      startAt: (st && st.value || '').trim(),
+      endAt: (en && en.value || '').trim(),
+      volumeTip: (tip && tip.value || '').trim()
+    };
+    if (sec > 0) out.durationMs = Math.round(sec * 1000);
+    return out;
+  }
+
+  function fpmSaveFireworks(patch) {
+    var body = { action: 'fireworks', fireworks: (patch && typeof patch === 'object') ? patch : fpmCollectFireworks() };
+    fpmMsg2('fwMsg', '保存中…');
+    return fpmApi('/api/admin/festival-panel', { method: 'POST', body: body }).then(function (d) {
+      if (!d || !d.ok) throw new Error('保存失败');
+      if (d.config) fpmRenderFireworks(d.config);
+      if (d.schedule) fpmRenderSchedule(d.schedule);
+      if (d.publish) fpmRenderPublish(d.publish);
+      if (d.log) fpmRenderLog(d.log);
+      fpmMsg2('fwMsg', '已保存并立即生效（主站接口 no-store，访客下次进站即按新配置执行）');
+    }).catch(function (e) {
+      fpmMsg2('fwMsg', '保存失败：' + fpmEsc((e && e.message) ? e.message : e), true);
+    });
+  }
+
   function fpmBind() {
     if (FPM.bound) return;
     FPM.bound = true;
@@ -5593,6 +5677,10 @@ td.check-col { width: 34px; text-align: center; }
     var b6 = fpmEl('fpmMatsSave'); if (b6) b6.onclick = fpmSaveMats;
     var b7 = fpmEl('fpmPubAll'); if (b7) b7.onclick = function () { fpmPublish(null); };
     var b8 = fpmEl('fpmPubReload'); if (b8) b8.onclick = fpmLoad;
+    var f1 = fpmEl('fwSave'); if (f1) f1.onclick = function () { fpmSaveFireworks(null); };
+    var f2 = fpmEl('fwOnBtn'); if (f2) f2.onclick = function () { fpmSaveFireworks({ on: true }); };
+    var f3 = fpmEl('fwOffBtn'); if (f3) f3.onclick = function () { fpmSaveFireworks({ on: false }); };
+    var f4 = fpmEl('fwReload'); if (f4) f4.onclick = fpmLoad;
   }
 
   if (document.readyState === 'loading') {

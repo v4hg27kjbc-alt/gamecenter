@@ -108,6 +108,24 @@ export const DEFAULT_CONFIG = {
     /* 后台可为单个机型单独指定首屏封面图：{ 机型id: 'https://...' }，留空则用机型原图 */
     covers: {}
   },
+  /* 元旦烟花秀（站内彩蛋）：默认元旦当天自动询问，其余时间一律不出现 */
+  fireworksShow: {
+    on: true,
+    ask: true,                    // 进站自动询问「要不要看」
+    startDate: '2027-01-01',
+    endDate: '2027-01-01',
+    startAt: '2027-01-01T00:00',
+    endAt: '2027-01-01T23:59',
+    durationMs: 45000,            // 播放时长（毫秒），到时进入收尾动画
+    title: '元旦烟花秀',
+    askText: '站内给你放一场新年烟花，全程约 45 秒。',
+    volumeTip: '音量可能比较大，建议先把设备音量调小一点',
+    cta: '是，放给我看',
+    later: '下次再说',
+    finishTitle: '新年快乐 2027',
+    finishText: '愿每一次起飞，都飞向更好的地方',
+    allowGolden: true             // 允许「依次按 2 0 2 7」触发金色传说彩蛋
+  },
   banner: {
     on: true,
     items: [
@@ -231,6 +249,10 @@ export function normalizeConfig(raw) {
     updatedAt: str(r.updatedAt, 40) || ''
   };
 
+  /* 精确时刻优先：填了 startAt / endAt，就以它的日期作为展示日期，避免日期字段与真实窗口打架 */
+  if (out.startAt) out.startDate = out.startAt.slice(0, 10);
+  if (out.endAt) out.endDate = out.endAt.slice(0, 10);
+
   const ri = obj(r.intro);
   out.intro = {
     on: bool(ri.on, d.intro.on),
@@ -322,6 +344,28 @@ export function normalizeConfig(raw) {
     ids: cleanIds.length ? cleanIds : d.hero.ids.slice(),
     covers: covers
   };
+
+  const rf = obj(r.fireworksShow);
+  out.fireworksShow = {
+    on: bool(rf.on, d.fireworksShow.on),
+    ask: bool(rf.ask, d.fireworksShow.ask),
+    startDate: dateStr(rf.startDate, d.fireworksShow.startDate),
+    endDate: dateStr(rf.endDate, d.fireworksShow.endDate),
+    startAt: atStr(rf.startAt) || d.fireworksShow.startAt,
+    endAt: atStr(rf.endAt) || d.fireworksShow.endAt,
+    durationMs: num(rf.durationMs, d.fireworksShow.durationMs, 8000, 180000),
+    title: str(rf.title, 40) || d.fireworksShow.title,
+    askText: str(rf.askText, 160) || d.fireworksShow.askText,
+    volumeTip: str(rf.volumeTip, 120) || d.fireworksShow.volumeTip,
+    cta: str(rf.cta, 20) || d.fireworksShow.cta,
+    later: str(rf.later, 20) || d.fireworksShow.later,
+    finishTitle: str(rf.finishTitle, 40) || d.fireworksShow.finishTitle,
+    finishText: str(rf.finishText, 80) || d.fireworksShow.finishText,
+    allowGolden: bool(rf.allowGolden, d.fireworksShow.allowGolden)
+  };
+
+  if (out.fireworksShow.startAt) out.fireworksShow.startDate = out.fireworksShow.startAt.slice(0, 10);
+  if (out.fireworksShow.endAt) out.fireworksShow.endDate = out.fireworksShow.endAt.slice(0, 10);
 
   const rb = obj(r.banner);
   const bitems = Array.isArray(rb.items) ? rb.items : d.banner.items;
@@ -526,6 +570,15 @@ export async function onRequestGet(context) {
     } catch (e) { /* 上架失败不影响节日渲染 */ }
   }
   const win = windowState(cfg);
+  /* 烟花秀用自己的一套起止时刻，与节日总窗口解耦：节日在期但不在元旦当天时不打扰 */
+  const fw = cfg.fireworksShow;
+  const fwWin = windowState({ startDate: fw.startDate, endDate: fw.endDate, startAt: fw.startAt, endAt: fw.endAt, annually: false });
+  const fireworksPayload = Object.assign({}, fw, {
+    active: !!(cfg.master && fw.on && fwWin.active),
+    reason: cfg.master && fw.on ? fwWin.reason : (cfg.master ? 'off' : 'master_off'),
+    windowStart: isoOf(fwWin.startMs),
+    windowEnd: isoOf(fwWin.endMs)
+  });
   if (wantAll) {
     if (!(await isAdmin(request, env))) return fail('未授权：请先登录后台', 401, request);
     return out({
@@ -558,6 +611,7 @@ export async function onRequestGet(context) {
     prop: cfg.prop,
     hero: cfg.hero,
     banner: cfg.banner,
+    fireworks: fireworksPayload,
     serverNow: nowIso()
   }, 200, request);
 }

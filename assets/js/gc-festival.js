@@ -489,6 +489,7 @@
   function showPopup(cfg, tries) {
     tries = tries || 0;
     if (!cfg.popup.on) return;
+    if (fwBusy()) { setTimeout(function () { showPopup(cfg, tries); }, 700); return; }  // 烟花询问/烟花场在前台时让位
     if (ssGet(SS_POPUP) === '1') return;   // 同一会话只弹一次
     if (blockingOverlay() && tries < 4) {  // 让位给站内其它运营弹窗，最多等 3.2 秒，随后照常弹出
       setTimeout(function () { showPopup(cfg, tries + 1); }, 800);
@@ -1393,6 +1394,198 @@
     host.appendChild(btn);
   }
 
+  /* ---------- 元旦烟花秀：询问 → 遮罩展开 → 播放 → 收尾弹入 ---------- */
+  var SS_FW_LATER = 'gc_nyfw_later';
+  var SS_FW_SEEN = 'gc_nyfw_seen';
+  var fwAsking = false;
+  var fwLayer = null;
+  var fwEngine = null;
+  var fwTimers = [];
+  var fwAfterPopup = null;
+
+  function fwCfg() {
+    return (CFG && CFG.fireworks && typeof CFG.fireworks === 'object') ? CFG.fireworks : null;
+  }
+
+  /* 询问卡或烟花场正在前台时，主弹窗必须让位：两条链路永远只出现一个 */
+  function fwBusy() { return fwAsking || !!fwLayer; }
+
+  /* 本次会话不再询问（关页面/换标签页后重新询问，符合「下次再说」语义） */
+  function fwLater() { try { sessionStorage.setItem(SS_FW_LATER, '1'); } catch (e) {} }
+
+  function fwDue() {
+    var f = fwCfg();
+    if (!f || !f.on) return false;
+    if (f.active === false) return false;          // 服务端按北京时间算好的窗口（元旦当天）
+    if (f.ask === false) return false;             // 只上架不自动询问
+    if (ssGet(SS_FW_LATER) === '1' || ssGet(SS_FW_SEEN) === '1') return false;
+    return true;
+  }
+
+  function fwAfter(ms, fn) {
+    var id = setTimeout(function () {
+      fwTimers = fwTimers.filter(function (x) { return x !== id; });
+      fn();
+    }, ms);
+    fwTimers.push(id);
+    return id;
+  }
+
+  function fwClearTimers() {
+    for (var i = 0; i < fwTimers.length; i++) clearTimeout(fwTimers[i]);
+    fwTimers = [];
+  }
+
+  function showFwAsk(after) {
+    if (fwBusy()) return false;
+    if (!fwDue()) return false;
+    var f = fwCfg() || {};
+    var mask = el('div', 'gc-xmas-mask gcnf-ask-mask');
+    var card = el('div', 'gcnf-ask');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-label', f.title || '元旦烟花秀');
+    card.innerHTML = '' +
+      '<div class="gcnf-ask-glow" aria-hidden="true"></div>' +
+      '<div class="gcnf-ask-badge">' + esc(f.year || '2027') + '</div>' +
+      '<h2 class="gcnf-ask-title">' + esc(f.title || '元旦烟花秀') + '</h2>' +
+      (f.askText ? '<p class="gcnf-ask-text">' + esc(f.askText) + '</p>' : '') +
+      '<p class="gcnf-ask-tip"><span class="gcnf-ask-ico" aria-hidden="true">♪</span><span>' + esc(f.volumeTip || '音量可能比较大，建议先把设备音量调小一点') + '</span></p>' +
+      '<div class="gcnf-ask-actions">' +
+        '<button type="button" class="gc-xmas-btn primary" data-act="go">' + esc(f.cta || '是，放给我看') + '</button>' +
+        '<button type="button" class="gc-xmas-btn ghost" data-act="later">' + esc(f.later || '下次再说') + '</button>' +
+      '</div>' +
+      '<div class="gcnf-ask-foot">民航客机收藏馆 · 元旦限定</div>';
+    mask.appendChild(card);
+    document.body.appendChild(mask);
+    fwAsking = true;
+    requestAnimationFrame(function () { card.classList.add('in'); });
+
+    var closed = false;
+    function closeAsk(go) {
+      if (closed) return;
+      closed = true;
+      fwAsking = false;
+      mask.classList.add('gc-xmas-out');
+      setTimeout(function () { if (mask.parentNode) mask.parentNode.removeChild(mask); }, 320);
+      document.removeEventListener('keydown', onAskKey);
+      if (go) {
+        openFwShow();
+      } else {
+        fwLater();
+        if (typeof fwAfterPopup === 'function') { var fn = fwAfterPopup; fwAfterPopup = null; setTimeout(fn, 360); }
+      }
+    }
+    function onAskKey(e) { if (e.key === 'Escape') closeAsk(false); }
+    card.querySelector('[data-act="go"]').addEventListener('click', function () { closeAsk(true); });
+    card.querySelector('[data-act="later"]').addEventListener('click', function () { closeAsk(false); });
+    mask.addEventListener('click', function (e) { if (e.target === mask) closeAsk(false); });
+    document.addEventListener('keydown', onAskKey);
+    return true;
+  }
+
+  function openFwShow() {
+    if (fwLayer) return;
+    var f = fwCfg() || {};
+    var layer = el('div', 'gcnf-mask');
+    layer.setAttribute('role', 'dialog');
+    layer.setAttribute('aria-modal', 'true');
+    layer.setAttribute('aria-label', f.title || '元旦烟花秀');
+    var ui = el('div', 'gcnf-ui');
+    var muteBtn = el('button', 'gcnf-btn', '🔊 声音开');
+    muteBtn.type = 'button';
+    muteBtn.setAttribute('data-act', 'mute');
+    var closeBtn = el('button', 'gcnf-btn gcnf-close', '✕ 关闭');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', '关闭烟花秀');
+    ui.appendChild(muteBtn);
+    ui.appendChild(closeBtn);
+    layer.appendChild(ui);
+    document.body.appendChild(layer);
+    fwLayer = layer;
+    var muted = false;
+    fwEngine = window.gcNewYearFireworks || null;
+
+    function syncMute() {
+      muteBtn.textContent = muted ? '🔇 已静音' : '🔊 声音开';
+      if (muted) muteBtn.classList.add('off'); else muteBtn.classList.remove('off');
+    }
+    muteBtn.addEventListener('click', function () {
+      muted = !muted;
+      if (fwEngine) fwEngine.setMuted(muted);
+      syncMute();
+    });
+    closeBtn.addEventListener('click', function () { closeFwLayer(); });
+    function onKey(e) { if (e.key === 'Escape') closeFwLayer(); }
+    document.addEventListener('keydown', onKey);
+    layer.__fwKey = onKey;
+
+    /* 遮罩先「从中间弹开」再起引擎，避免缩放过程中量错画布尺寸 */
+    requestAnimationFrame(function () { layer.classList.add('gcnf-in'); });
+    fwAfter(480, function () {
+      if (!fwLayer) return;
+      if (!fwEngine) { toast('烟花引擎没加载出来，刷新一下再试'); closeFwLayer(); return; }
+      fwEngine.open(layer, {
+        durationMs: f.durationMs || 45000,
+        allowGolden: f.allowGolden !== false,
+        muted: muted,
+        onEnd: showFwFinish,
+        onMute: function () { muted = !muted; if (fwEngine) fwEngine.setMuted(muted); syncMute(); }
+      });
+    });
+  }
+
+  function showFwFinish() {
+    if (!fwLayer || fwLayer.querySelector('.gcnf-finish')) return;
+    var f = fwCfg() || {};
+    var card = el('div', 'gcnf-finish');
+    card.innerHTML = '' +
+      '<div class="gcnf-fin-year">' + esc(f.year || '2027') + '</div>' +
+      '<h3 class="gcnf-fin-title">' + esc(f.finishTitle || '新年快乐 2027') + '</h3>' +
+      (f.finishText ? '<p class="gcnf-fin-text">' + esc(f.finishText) + '</p>' : '') +
+      '<button type="button" class="gc-xmas-btn primary" data-act="done">回到收藏馆</button>';
+    fwLayer.appendChild(card);
+    requestAnimationFrame(function () { card.classList.add('in'); });
+    var done = card.querySelector('[data-act="done"]');
+    if (done) done.addEventListener('click', function () { closeFwLayer(); });
+    fwAfter(7000, function () { closeFwLayer(); });
+  }
+
+  function closeFwLayer() {
+    var layer = fwLayer;
+    if (!layer && !fwEngine) return;
+    fwClearTimers();
+    if (fwEngine) { try { fwEngine.close(); } catch (e) {} }
+    fwEngine = null;
+    fwLayer = null;
+    if (layer) {
+      if (layer.__fwKey) document.removeEventListener('keydown', layer.__fwKey);
+      layer.classList.remove('gcnf-in');
+      layer.classList.add('gcnf-out');
+      setTimeout(function () { if (layer.parentNode) layer.parentNode.removeChild(layer); }, 380);
+    }
+    try { sessionStorage.setItem(SS_FW_SEEN, '1'); } catch (e) {}
+    if (typeof fwAfterPopup === 'function') {
+      var fn = fwAfterPopup;
+      fwAfterPopup = null;
+      setTimeout(fn, 460);
+    }
+  }
+
+  /* 进站顺序：先问烟花（若有），问完/看完再弹既有元旦主弹窗，两者串行不打架 */
+  function startFestivalFlow(cfg) {
+    var popupNext = function () {
+      if (cfg.popup && cfg.popup.on) setTimeout(function () { showPopup(cfg); }, 420);
+    };
+    fwAfterPopup = popupNext;
+    if (showFwAsk(popupNext)) {
+      fwAfterPopup = popupNext;
+      return;
+    }
+    fwAfterPopup = null;
+    popupNext();
+  }
+
   /* ---------- 开场结束后启动弹窗 ---------- */
   function afterIntro(cfg) {
     var intro = document.getElementById('gcLogoIntro');
@@ -1400,7 +1593,7 @@
     function fire() {
       if (launched) return;
       launched = true;
-      setTimeout(function () { showPopup(cfg); }, 420);
+      setTimeout(function () { startFestivalFlow(cfg); }, 420);
     }
     if (!intro) { fire(); return; }
     var mo = new MutationObserver(function () {
@@ -1491,6 +1684,10 @@
     claimAll: claimAllFrames,
     refreshCollection: function () { if (CFG) paintCollection(CFG); },
     theme: function () { return THEME; },
-    toast: toast
+    toast: toast,
+    /* 烟花秀入口：后台/其它脚本可主动唤起，便于联调与实时上架验证 */
+    openFireworks: openFwShow,
+    askFireworks: function () { return showFwAsk(null); },
+    isFireworksDue: fwDue
   };
 })();
