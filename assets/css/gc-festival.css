@@ -1406,6 +1406,16 @@ body.theme-ink .gc-xmas-gift-entry:hover { background: #262626; }
   line-height: 1.78;
   color: #6b7280;
 }
+/* 登录过期 / 离线时的「待同步」提示：已领取的框照常展示，只多一行说明 */
+.gc-ny-collect .gcnc-tip.gcnc-stale {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(179, 39, 47, .07);
+  color: #b3272f;
+  font-weight: 600;
+}
+body.theme-ink .gc-ny-collect .gcnc-tip.gcnc-stale { background: rgba(255, 255, 255, .06); color: #f0b4b8; }
 /* 全部领取：逐个点亮 + 弹跳 */
 .gc-ny-collect .gcnc-item.lit { animation: gcncPop .64s cubic-bezier(.2, 1.4, .4, 1) both; }
 @keyframes gcncPop {

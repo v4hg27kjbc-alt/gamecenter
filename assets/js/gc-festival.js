@@ -29,6 +29,35 @@
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
   function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
+
+  /* ---------- 登录态：与全站账号体系同一套来源 ----------
+     历史 bug：这里只读 localStorage['gc_acct_token'] 判存在性，若登录态是落在 sessionStorage /
+     Cookie / 旧键名 gcAcctToken（账号脚本与配额组件都支持这几处），前端就判成「未登录」，
+     而接口按自己的来源校验，两边不一致 —— 用户已登录却提示「请先登录」就是这么来的。 */
+  function cookieTok() {
+    try {
+      var m = String(document.cookie || '').match(/(?:^|;\s*)gc_acct_token=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : '';
+    } catch (e) { return ''; }
+  }
+  function acctToken() {
+    var t = lsGet(TK) || ssGet(TK) || lsGet('gcAcctToken') || cookieTok() || '';
+    if (!t) {
+      try {
+        if (window.gcAccount && window.gcAccount.state && window.gcAccount.state.token) t = window.gcAccount.state.token;
+      } catch (e) {}
+    }
+    t = String(t || '').trim();
+    if (!t || t === 'undefined' || t === 'null') return '';
+    return t;
+  }
+  function hasToken() { return !!acctToken(); }
+
+  /* 401 分流：本地有令牌 = 登录已过期；本地确实没令牌 = 还没登录。两种提示必须分开 */
+  function isAuthErr(res) {
+    var e = res && res.error;
+    return e === 'token_missing' || e === 'token_expired' || e === 'token_invalid' || e === 'unauthorized';
+  }
   /* 主题判定：festival 字段或横幅 tone 命中元旦即用元旦皮肤，其余沿用圣诞皮肤 */
   function themeOf(cfg) {
     var f = String((cfg && cfg.festival) || '').toLowerCase();
@@ -766,8 +795,27 @@
   }
 
   /* ---------- 头像圣诞花环道具 ---------- */
-  var propState = { active: false, owned: false, wear: false, name: '', style: 'wreath', frames: [] };
+  var propState = { active: false, owned: false, wear: false, name: '', style: 'wreath', frames: [], stale: false, authFail: '' };
   var propChip = null, propKeepTimer = null;
+  var FRAMES_CACHE = 'gc_festival_frames_v1';
+
+  /* 收藏本地快照：接口 401 / 网络失败时用它兜底渲染，绝不把「已领取」显示成「未领取」 */
+  function cacheFrames(frames) {
+    if (!Array.isArray(frames) || !frames.length) return;
+    try { lsSet(FRAMES_CACHE, JSON.stringify({ at: Date.now(), frames: frames })); } catch (e) {}
+  }
+  function cachedFrames() {
+    try {
+      var o = JSON.parse(lsGet(FRAMES_CACHE) || 'null');
+      if (o && Array.isArray(o.frames) && o.frames.length) return o.frames;
+    } catch (e) {}
+    return [];
+  }
+  function currentWorn() {
+    var list = propState.frames || [];
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].wear) return list[i];
+    return null;
+  }
 
   function paintRing() {
     var img = document.getElementById('gcPfAvatar');
@@ -823,44 +871,79 @@
     propChip.innerHTML = '<span>' + ic + '</span><span>' + esc(propState.name || '节日头像框') + (propState.wear ? ' · 佩戴中' : ' · 已取下') + '</span>';
   }
   function applyWear() {
+    var worn = currentWorn();
+    /* wear 以「正在佩戴的那枚框」为准：旧代码取下后 propState.wear 不复位，画面永远摘不掉 */
+    propState.wear = !!worn;
+    if (worn) {
+      propState.name = worn.name || propState.name;
+      propState.style = worn.style || propState.style;
+    }
     var isNY = (propState.style === 'fireworks' || propState.style === 'newyear');
-    if (propState.owned && propState.wear) {
+    /* 先清干净再画：从元旦框切到圣诞框时不清 gc-ny-frame 会叠成两层，看起来像「切换失效」 */
+    clearFrame();
+    clearRing();
+    if (propState.wear) {
       paintFrame();
-      if (isNY) clearRing(); else paintRing();
-    } else {
-      clearFrame();
-      clearRing();
+      if (!isNY) paintRing();
     }
     paintChipLabel();
     renderCollect();
   }
 
   function propApi(body, cb) {
-    var tok = lsGet(TK);
+    var tok = acctToken();
     if (!tok) { if (cb) cb(null); return; }
     getJSON('/api/festival-prop', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-gc-token': tok },
       body: JSON.stringify(Object.assign({ token: tok }, body || {}))
-    }).then(function (res) { if (cb) cb(res); });
+    }).then(function (res) {
+      if (res && res.ok) propState.authFail = '';
+      else if (isAuthErr(res)) propState.authFail = res.error;
+      if (cb) cb(res);
+    });
+  }
+
+  /* 401 统一出口：登录过期 ≠ 未登录，提示与动作都分开 */
+  function authFail(res) {
+    if (!isAuthErr(res)) return false;
+    propState.stale = true;
+    if (hasToken() && (res.error === 'token_expired' || res.error === 'token_invalid' || res.error === 'unauthorized')) {
+      toast('登录状态已过期，请重新登录后继续操作');
+    } else {
+      toast('请先登录后再领取头像框');
+    }
+    renderCollect();
+    openLoginForFrame();
+    return true;
   }
 
   function loadProp(cfg) {
     if (!cfg.prop.on) return;
-    var tok = lsGet(TK);
+    var tok = acctToken();
     if (!tok) {
-      // 未登录：头像处给「领取」入口，点击弹窗引导登录（登录后进 loadProp 自动发放）
+      // 未登录：头像处给「领取」入口，点击弹窗引导登录（登录后自动同步收藏）
+      propState.stale = cachedFrames().length > 0;
       watchAvatar(paintGiftEntry, cfg);
+      renderCollect(cfg);
       return;
     }
     getJSON('/api/festival-prop', { headers: { 'x-gc-token': tok } }).then(function (res) {
-      if (!res || !res.ok) return;
+      if (!res || !res.ok) {
+        /* 登录过期 / 接口异常：保留上次同步的收藏快照，渲染成「待同步」而不是「未领取」 */
+        if (isAuthErr(res)) propState.authFail = res.error;
+        propState.stale = cachedFrames().length > 0;
+        renderCollect(cfg);
+        return;
+      }
+      propState.authFail = '';
+      propState.stale = false;
       propState.active = !!res.active;
       propState.name = (res.prop && res.prop.name) || cfg.prop.name;
       propState.style = (res.prop && res.prop.style) || cfg.prop.style;
       propState.owned = !!(res.prop && res.prop.owned);
-      propState.wear = !!(res.prop && (res.prop.wear === true || res.prop.wearing === true));
       propState.frames = Array.isArray(res.frames) ? res.frames : [];
+      applyFrames(propState.frames);
       renderCollect(cfg);
 
       if (!propState.active) {
@@ -918,18 +1001,19 @@
   }
 
   function claimPropAndShow() {
-    var tok = lsGet(TK);
+    var tok = acctToken();
     // 未登录：点击弹窗窗口即可去领取（弹窗内引导登录，登录后自动发放）
     if (!tok) { showGiftGate(); return; }
     propApi({ action: 'claim' }, function (res) {
       if (res && res.ok && res.prop) {
         propState.owned = !!res.prop.owned;
-        propState.wear = !!(res.prop.wear === true || res.prop.wearing === true);
         propState.active = true;
+        if (Array.isArray(res.frames) && res.frames.length) applyFrames(res.frames);
         applyWear();
         paintChip();
         showFramePreview(propState.name);
       } else {
+        if (authFail(res)) return;
         toast((res && (res.hint || res.error)) || '暂时无法领取');
       }
     });
@@ -1016,6 +1100,13 @@
   function frameListForUI(cfg) {
     var live = propState.frames || [];
     if (live.length) return live;
+    /* 接口没拿到（登录过期 / 离线）：用本地快照，宁可显示「待同步」也不把已领取的框显示成未领取 */
+    var cached = cachedFrames();
+    if (cached.length) {
+      propState.frames = cached;
+      propState.stale = true;
+      return cached;
+    }
     var src = (cfg && cfg.prop && cfg.prop.frames) || [];
     return src.map(function (f) {
       return {
@@ -1066,11 +1157,18 @@
       '<button type="button" class="gcnc-all" data-act="all">全部领取</button>' +
       '</div><div class="gcnc-list">';
     list.forEach(function (f) { html += collectItemHTML(f, av); });
-    html += '</div><p class="gcnc-tip">' + esc(COLLECT_TIP) + '</p>';
+    html += '</div>';
+    if (propState.stale) {
+      html += '<p class="gcnc-tip gcnc-stale">' +
+        (propState.authFail ? '登录状态已过期' : '暂时连不上服务端') +
+        '，当前显示的是上次同步的收藏；重新登录或刷新后会自动同步，已领取的框不会丢。</p>';
+    }
+    html += '<p class="gcnc-tip">' + esc(COLLECT_TIP) + '</p>';
     collectEl.innerHTML = html;
   }
 
   function openLoginForFrame() {
+    watchLoginThenSync();
     if (window.gcAccount && typeof window.gcAccount.open === 'function') {
       try { window.gcAccount.open(); return; } catch (e) {}
     }
@@ -1079,16 +1177,55 @@
     toast('请先在页面右上角登录，登录后即可领取头像框');
   }
 
+  /* ---------- 登录成功后自动同步收藏 ----------
+     登录成功前收藏栏是「未登录」分支，登录后必须重新拉接口，否则用户点了框仍看到旧状态。 */
+  function onAcctLogin() {
+    if (!CFG || !CFG.prop || !CFG.prop.on) return;
+    propState.stale = false;
+    propState.authFail = '';
+    loadProp(CFG);
+    renderCollect(CFG);
+    setTimeout(function () { if (CFG) renderCollect(CFG); }, 1200);
+  }
+
+  var loginWatch = null;
+  /* gc-account 版本较旧、没有广播事件时，靠轮询令牌出现来兜底同步 */
+  function watchLoginThenSync() {
+    if (loginWatch || !CFG) return;
+    var before = acctToken();
+    var ticks = 0;
+    loginWatch = setInterval(function () {
+      ticks++;
+      var now = acctToken();
+      if (now && now !== before) {
+        clearInterval(loginWatch); loginWatch = null;
+        onAcctLogin();
+        return;
+      }
+      if (ticks > 120) { clearInterval(loginWatch); loginWatch = null; }
+    }, 1000);
+  }
+
+  window.addEventListener('gc:acct-login', onAcctLogin);
+  window.addEventListener('gc:acct-logout', function () {
+    propState.stale = cachedFrames().length > 0;
+    renderCollect(CFG);
+  });
+  window.addEventListener('storage', function (e) { if (e && e.key === TK) onAcctLogin(); });
+
   function applyFrames(frames) {
     if (!Array.isArray(frames) || !frames.length) return;
     propState.frames = frames;
-    var main = null;
-    frames.forEach(function (f) { if (f.wear) main = f; });
-    if (main) {
+    cacheFrames(frames);
+    var worn = null;
+    frames.forEach(function (f) { if (f && f.wear) worn = f; });
+    /* 关键：没有佩戴中的框时要把 wear 复位。旧代码只在「有佩戴」时更新状态，
+       取下后 propState.wear 仍是 true，头像上的框永远摘不掉，表现就是「无法切换」。 */
+    propState.wear = !!worn;
+    if (worn) {
       propState.owned = true;
-      propState.wear = true;
-      propState.name = main.name || propState.name;
-      propState.style = main.style || propState.style;
+      propState.name = worn.name || propState.name;
+      propState.style = worn.style || propState.style;
     }
   }
 
@@ -1108,12 +1245,13 @@
   }
 
   function claimAllFrames() {
-    if (!lsGet(TK)) { toast('请先登录后再领取头像框'); openLoginForFrame(); return; }
+    if (!hasToken()) { toast('请先登录后再领取头像框'); openLoginForFrame(); return; }
     var btn = collectEl ? collectEl.querySelector('.gcnc-all') : null;
     if (btn) { btn.disabled = true; btn.textContent = '领取中…'; }
     propApi({ action: 'claimAll' }, function (res) {
       if (btn) { btn.disabled = false; btn.textContent = '全部领取'; }
       if (!res || !res.ok) {
+        if (authFail(res)) return;
         toast((res && (res.hint || res.error)) || '领取失败，请稍后再试');
         return;
       }
@@ -1135,18 +1273,18 @@
     if (!item) return;
     var key = item.getAttribute('data-key');
     if (!key) return;
-    if (!lsGet(TK)) { toast('请先登录后再领取头像框'); openLoginForFrame(); return; }
+    if (!hasToken()) { toast('请先登录后再领取头像框'); openLoginForFrame(); return; }
     var list = frameListForUI(CFG);
     var f = null;
     list.forEach(function (x) { if (x.key === key) f = x; });
     if (!f) return;
     if (!f.owned) {
-      if (f.available === false) {
-        toast('这个框已过单独领取期，点右上角「全部领取」可以一次性补领');
-        return;
-      }
       propApi({ action: 'claim', key: key }, function (res) {
-        if (!res || !res.ok) { toast((res && (res.hint || res.error)) || '暂时无法领取'); return; }
+        if (!res || !res.ok) {
+          if (authFail(res)) return;
+          toast((res && (res.hint || res.error)) || '暂时无法领取');
+          return;
+        }
         applyFrames(res.frames);
         renderCollect();
         var el2 = collectEl ? collectEl.querySelector('.gcnc-item[data-key="' + key + '"]') : null;
@@ -1160,9 +1298,12 @@
     }
     var next = !f.wear;
     propApi({ action: next ? 'wear' : 'takeoff', key: key }, function (res) {
-      if (!res || !res.ok) { toast((res && (res.hint || res.error)) || '操作失败，请稍后再试'); return; }
+      if (!res || !res.ok) {
+        if (authFail(res)) return;
+        toast((res && (res.hint || res.error)) || '操作失败，请稍后再试');
+        return;
+      }
       applyFrames(res.frames);
-      if (next) { propState.name = f.name; propState.style = f.style; }
       applyWear();
       paintChip();
       renderCollect();

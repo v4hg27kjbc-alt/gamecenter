@@ -38,30 +38,58 @@ function b64u(bytes) {
 function secretOf(env) {
   return (env && (env.TOKEN_SECRET || env.AI_HASH_SALT)) || 'gc-account-fallback-secret-v1';
 }
-async function verifyToken(env, token) {
-  if (!token || typeof token !== 'string') return null;
+/**
+ * 令牌校验：区分「没带令牌 / 令牌格式或签名不对 / 令牌已过期」三种情况。
+ * 原因必须区分——前端才能把「登录过期」和「未登录」显示成两种提示，而不是一律报「请先登录」。
+ */
+async function verifyTokenReason(env, token) {
+  if (!token || typeof token !== 'string') return { ok: false, reason: 'missing' };
   const parts = token.split('.');
-  if (parts.length !== 3 || parts[0] !== 'v1') return null;
+  if (parts.length !== 3 || parts[0] !== 'v1' || !parts[1] || !parts[2]) return { ok: false, reason: 'invalid' };
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secretOf(env)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(parts[1]));
-  if (b64u(sig) !== parts[2]) return null;
-  try {
-    const payload = JSON.parse(b64uDecode(parts[1]));
-    if (!payload || !payload.u) return null;
-    if (payload.e && payload.e < Math.floor(Date.now() / 1000)) return null;
-    return payload;
-  } catch (e) { return null; }
+  if (b64u(sig) !== parts[2]) return { ok: false, reason: 'invalid' };
+  let payload = null;
+  try { payload = JSON.parse(b64uDecode(parts[1])); } catch (e) { return { ok: false, reason: 'invalid' }; }
+  if (!payload || !payload.u) return { ok: false, reason: 'invalid' };
+  if (payload.e && payload.e < Math.floor(Date.now() / 1000)) return { ok: false, reason: 'expired' };
+  return { ok: true, payload };
 }
 
+function cookieOf(request, name) {
+  const raw = (request && request.headers && request.headers.get('cookie')) || '';
+  if (!raw) return '';
+  const hit = raw.match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
+  if (!hit) return '';
+  try { return decodeURIComponent(hit[1]); } catch (e) { return hit[1]; }
+}
+
+/**
+ * 登录态来源与全站账号体系对齐：请求体 token、x-gc-token / x-gc-acct-token / x-acct-token、
+ * Authorization: Bearer、以及 Cookie gc_acct_token（账号会话也可能只落在 Cookie）。
+ */
 function tokenOf(request, body) {
   const h = request.headers;
   return str(
     (body && body.token) ||
     h.get('x-gc-token') ||
     h.get('x-gc-acct-token') ||
-    (h.get('authorization') || '').replace(/^Bearer\s+/i, ''),
+    h.get('x-acct-token') ||
+    (h.get('authorization') || '').replace(/^Bearer\s+/i, '') ||
+    cookieOf(request, 'gc_acct_token'),
     4000
   );
+}
+
+/** 统一的 401：error 精确表达原因，hint 直接给出人话，前端据此区分「过期」与「未登录」 */
+function unauthorized(reason, request) {
+  if (reason === 'expired') {
+    return out({ ok: false, error: 'token_expired', hint: '登录状态已过期，请重新登录', relogin: true }, 401, request);
+  }
+  if (reason === 'missing') {
+    return out({ ok: false, error: 'token_missing', hint: '请先登录账号', relogin: true }, 401, request);
+  }
+  return out({ ok: false, error: 'token_invalid', hint: '登录凭证无效，请重新登录', relogin: true }, 401, request);
 }
 
 function out(data, status, request) {
@@ -120,31 +148,42 @@ function findFrame(cfg, key) {
   return null;
 }
 
-/** 过期时间：优先该框自己的窗口结束；否则取「总窗口结束」与「今天 + prop.days」中较晚的一个 */
+/**
+ * 记录有效期（只作展示与「新领窗口」判断，不再用于判定「是否已拥有」）。
+ * 关键修复：该框自己的窗口已经过去时，绝不能把「过去时刻」写成 expiresAt ——
+ * 否则写完即过期，收藏里永远是「未拥有」，佩戴/取下全部被拒（圣诞花环就是这样卡死的）。
+ */
 function expiryIso(cfg, frame) {
   const now = Date.now();
   const fw = frameState(frame);
-  if (fw && fw.endMs) return new Date(fw.endMs).toISOString();
   const w = windowState(cfg);
   const daysMs = Math.max(1, cfg.prop.days) * 86400000;
-  const byDays = (w.startMs || now) + daysMs - 1;
-  let endMs = w.endMs || byDays;
-  if (byDays > endMs) endMs = byDays;
-  if (!endMs || endMs < now) endMs = now + daysMs;
+  // 该框自身窗口仍在生效 → 用它自己的结束时间
+  if (fw && fw.endMs && fw.endMs > now) return new Date(fw.endMs).toISOString();
+  // 窗口已过（跨节日补领 / 保留展示）→ 取「活动窗口结束」与「现在 + days」中较晚者，绝不会是过去
+  const byDays = now + daysMs - 1;
+  const winEnd = w && w.endMs && w.endMs > now ? w.endMs : 0;
+  const endMs = Math.max(byDays, winEnd);
   return new Date(endMs).toISOString();
 }
 
+/**
+ * 读取收藏记录：记录存在即「已拥有」，不因 expiresAt 过去而丢弃。
+ * 已领取的框属于用户的收藏，不能因为有效期或登录态变化被回退成「未领取」。
+ */
 function readRec(raw) {
   if (!raw) return null;
   try {
     const rec = JSON.parse(raw);
     if (!rec || !rec.key) return null;
-    if (rec.expiresAt) {
-      const exp = new Date(rec.expiresAt).getTime();
-      if (Number.isFinite(exp) && exp < Date.now()) return null;
-    }
     return rec;
   } catch (e) { return null; }
+}
+
+function isPastIso(iso) {
+  if (!iso) return false;
+  const t = new Date(iso).getTime();
+  return Number.isFinite(t) && t < Date.now();
 }
 
 function publicProp(cfg, rec, active) {
@@ -170,12 +209,21 @@ function publicFrame(cfg, frame, rec, active) {
     festival: frame.festival || '',
     desc: frame.desc || '',
     period: frame.startDate && frame.endDate ? (frame.startDate + ' ~ ' + frame.endDate) : '',
-    available: !!(active && fs.available),
+    /* available：当前还能不能「新领」；owned：已拥有（永久，只看记录是否存在）；wear：正在佩戴 */
+    available: !!(active && fs.available && frame.enabled !== false),
     owned: !!(rec && rec.owned !== false),
-    wear: !!(rec && rec.wear),
+    wear: !!(rec && rec.wear === true),
+    expired: !!(rec && isPastIso(rec.expiresAt)),
     claimedAt: rec && rec.claimedAt ? rec.claimedAt : '',
     expiresAt: rec && rec.expiresAt ? rec.expiresAt : ''
   };
+}
+
+function wornKeyOf(frames) {
+  for (let i = 0; i < frames.length; i++) {
+    if (frames[i] && frames[i].wear) return frames[i].key;
+  }
+  return '';
 }
 
 async function loadAll(kv, cfg, uid) {
@@ -199,9 +247,10 @@ export async function onRequestGet(context) {
   const pf = preflight(request);
   if (pf) return pf;
   const url = new URL(request.url);
-  const tok = str(url.searchParams.get('token') || request.headers.get('x-gc-token') || request.headers.get('x-gc-acct-token') || '', 4000);
-  const p = await verifyToken(env, tok);
-  if (!p) return out({ ok: false, error: 'unauthorized', hint: '请先登录账号' }, 401, request);
+  const tok = str(url.searchParams.get('token') || tokenOf(request, null), 4000);
+  const v = await verifyTokenReason(env, tok);
+  if (!v.ok) return unauthorized(v.reason, request);
+  const p = v.payload;
   const kv = env && env[ACCOUNT_KV];
   if (!kv) return fail('服务端未绑定账号 KV', 503, request);
   const cfg = await readFestival(env);
@@ -217,6 +266,7 @@ export async function onRequestGet(context) {
     reason: active ? 'in_window' : (cfg.master ? (cfg.prop.on ? w.reason : 'prop_off') : 'master_off'),
     prop: publicProp(cfg, mainRec, active),
     frames: frames,
+    worn: wornKeyOf(frames),
     serverNow: nowIso()
   }, 200, request);
 }
@@ -227,8 +277,9 @@ export async function onRequestPost(context) {
   if (pf) return pf;
   const body = await readBody(request);
   const tok = tokenOf(request, body);
-  const p = await verifyToken(env, tok);
-  if (!p) return out({ ok: false, error: 'unauthorized', hint: '请先登录账号' }, 401, request);
+  const v = await verifyTokenReason(env, tok);
+  if (!v.ok) return unauthorized(v.reason, request);
+  const p = v.payload;
   const kv = env && env[ACCOUNT_KV];
   if (!kv) return fail('服务端未绑定账号 KV', 503, request);
 
@@ -264,7 +315,7 @@ export async function onRequestPost(context) {
     const map = await loadAll(kv, cfg, p.u);
     const list = frameList(cfg);
     const frames = list.map(function (f) { return publicFrame(cfg, f, map[f.key], activeFlag); });
-    return { frames: frames, prop: publicProp(cfg, map[cfg.prop.key] || null, activeFlag) };
+    return { frames: frames, worn: wornKeyOf(frames), prop: publicProp(cfg, map[cfg.prop.key] || null, activeFlag) };
   }
 
   if (action === 'claim') {
@@ -274,15 +325,15 @@ export async function onRequestPost(context) {
     }
     const frame = findFrame(cfg, body && body.key);
     if (!frame) return fail('未知头像框：' + str(body && body.key, 48), 400, request);
-    const fs = frameState(frame);
-    if (!fs.available) {
+    /* 只拦「已下架」的框：框自身的领取窗口过了仍可补领（否则跨节日的旧框永远领不到） */
+    if (frame.enabled === false) {
       const snap = await snapshot(true);
-      return out({ ok: false, error: 'frame_off', hint: '该头像框当前不在可领时间内', prop: snap.prop, frames: snap.frames }, 400, request);
+      return out({ ok: false, error: 'frame_off', hint: '该头像框已下架', prop: snap.prop, frames: snap.frames }, 400, request);
     }
     const isMain = frame.key === cfg.prop.key;
     const rec = await grantOne(frame, isMain ? !!cfg.prop.autoEquip : false);
     const snap = await snapshot(true);
-    return out({ ok: true, active: true, claimed: true, key: frame.key, prop: publicProp(cfg, rec, true), frames: snap.frames }, 200, request);
+    return out({ ok: true, active: true, claimed: true, key: frame.key, prop: publicProp(cfg, rec, true), frames: snap.frames, worn: snap.worn }, 200, request);
   }
 
   if (action === 'claimAll') {
@@ -296,7 +347,7 @@ export async function onRequestPost(context) {
       await grantOne(list[i], isMain ? !!cfg.prop.autoEquip : false);
     }
     const snap = await snapshot(true);
-    return out({ ok: true, active: true, claimed: true, count: list.length, prop: snap.prop, frames: snap.frames }, 200, request);
+    return out({ ok: true, active: true, claimed: true, count: list.length, prop: snap.prop, frames: snap.frames, worn: snap.worn }, 200, request);
   }
 
   if (action === 'wear' || action === 'takeoff') {
@@ -305,7 +356,9 @@ export async function onRequestPost(context) {
     const wkey = propStorageKey(frame.key, p.u);
     let raw = null;
     try { raw = await kv.get(wkey); } catch (e) { raw = null; }
-    const rec = readRec(raw);
+    let rec = readRec(raw);
+    /* 点了没领过的框：活动中就直接补领再佩戴，不把用户卡在「操作失败」上 */
+    if (!rec && action === 'wear' && frame.enabled !== false) rec = await grantOne(frame, true);
     if (!rec) {
       const snap = await snapshot(active);
       return out({ ok: false, error: 'not_owned', hint: '还没有领取该头像框', prop: snap.prop, frames: snap.frames }, 400, request);
@@ -327,7 +380,7 @@ export async function onRequestPost(context) {
       }
     }
     const snap = await snapshot(active);
-    return out({ ok: true, active: active, key: frame.key, prop: publicProp(cfg, rec, active), frames: snap.frames }, 200, request);
+    return out({ ok: true, active: active, key: frame.key, prop: publicProp(cfg, rec, active), frames: snap.frames, worn: snap.worn }, 200, request);
   }
 
   return fail('未知操作：' + action, 400, request);

@@ -258,6 +258,8 @@
       st.token = res.token;
       st.profile = res.profile;
       ls(TK, res.token);
+      /* 广播登录成功：节日头像框等监听方据此重新拉接口，避免「已登录仍提示请先登录」 */
+      try { window.dispatchEvent(new CustomEvent('gc:acct-login', { detail: { token: res.token } })); } catch (e) {}
       unlockAiOnLogin();
       applyProfile();
       openMask('profile');
@@ -1160,6 +1162,7 @@
       api('logout', {}).finally(function () {
         st.token = null; st.profile = null;
         try { localStorage.removeItem(TK); } catch (e) {}
+        try { window.dispatchEvent(new CustomEvent('gc:acct-logout')); } catch (e) {}
         lockAiOnLogout();
         applyProfile(); closeMask(); toast('已退出登录');
       });
