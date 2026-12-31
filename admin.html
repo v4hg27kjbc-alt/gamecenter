@@ -2155,6 +2155,92 @@ td.check-col { width: 34px; text-align: center; }
           </div>
         </div>
         <div id="fsStatus" class="list-status"></div>
+        <!-- ===== 节日庆祝管理（日历 / 定时上下架 / 物料勾选）+ 内容统一上架 ===== -->
+        <style>
+          .fpm-wrap{display:grid;grid-template-columns:minmax(300px,400px) 1fr;gap:16px;align-items:start}
+          @media(max-width:1100px){.fpm-wrap{grid-template-columns:1fr}}
+          .fpm-cal-nav{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:8px}
+          .fpm-cal-title{font-weight:600;font-size:13px}
+          .fpm-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+          .fpm-wd{text-align:center;font-size:11px;opacity:.55;padding:2px 0}
+          .fpm-cell{min-height:50px;border:1px solid rgba(127,127,127,.22);border-radius:8px;padding:3px 4px;font-size:12px;position:relative}
+          .fpm-cell.fpm-empty{border:0;background:none}
+          .fpm-day{cursor:pointer}
+          .fpm-day:hover{background:rgba(127,127,127,.12)}
+          .fpm-fest{border-color:#d9534f;box-shadow:inset 0 0 0 1px rgba(217,83,79,.3)}
+          .fpm-today{background:rgba(64,158,255,.1)}
+          .fpm-sel{outline:2px solid #f0ad4e;outline-offset:-1px}
+          .fpm-dnum{font-weight:600}
+          .fpm-tag{display:block;margin-top:1px;color:#d9534f;line-height:1.1;font-size:10.5px}
+          .fpm-lv1 .fpm-tag{font-weight:700}
+          .fpm-reco{margin-top:10px;display:flex;flex-direction:column;gap:5px;max-height:230px;overflow:auto}
+          .fpm-reco-row{display:flex;align-items:center;gap:8px;font-size:12px;border-bottom:1px dashed rgba(127,127,127,.25);padding-bottom:4px}
+          .fpm-reco-name{min-width:64px;font-weight:600}
+          .fpm-reco-date{min-width:88px;opacity:.7;font-size:11px}
+          .fpm-mats{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+          .fpm-mat-row{display:flex;align-items:flex-start;gap:6px;font-size:12px;border:1px solid rgba(127,127,127,.22);border-radius:8px;padding:6px 8px}
+          .fpm-mat-row small{display:block;opacity:.6;line-height:1.25;font-size:11px}
+          .fpm-chip{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;background:rgba(127,127,127,.16);margin-left:4px}
+          .fpm-chip.on{background:rgba(92,184,92,.2);color:#2d7a2d}
+          .fpm-chip.off{background:rgba(217,83,79,.18);color:#a94442}
+          .fpm-pub-table{width:100%;border-collapse:collapse;font-size:12px}
+          .fpm-pub-table th,.fpm-pub-table td{border-bottom:1px solid rgba(127,127,127,.2);padding:5px 6px;text-align:left;vertical-align:top}
+          .fpm-pub-table td.fpm-num{text-align:right;white-space:nowrap}
+          .fpm-items{opacity:.75;font-size:11px;line-height:1.7}
+        </style>
+
+        <div class="table-card" style="margin-bottom:16px">
+          <div class="pm-editor-title">节日庆祝管理 · 日历与定时上下架</div>
+          <p class="sub-note" style="margin:6px 0 8px">日历显示日期并推荐当月大节日，点日期即把该日设为上架起止；填写起止时刻后到点自动上架、超时自动下架（北京时间，精确到分钟）。</p>
+          <div id="fpmMsg" class="pm-hint" style="margin:0 0 10px"></div>
+          <div class="fpm-wrap">
+            <div>
+              <div class="fpm-cal-nav" id="fpmCalNav"></div>
+              <div id="fpmCalGrid" class="fpm-grid"></div>
+              <div class="pm-hint" style="margin-top:8px">点任意日期设为上架起止（开始 00:00 / 结束 23:59）。农历节日请核对当年公历日期后再选。</div>
+              <div id="fpmReco" class="fpm-reco"></div>
+            </div>
+            <div>
+              <div class="pm-grid">
+                <label class="pm-field"><span>自动上架时刻（北京时间）</span><input id="fpmStart" class="cp-soft" maxlength="16" placeholder="2026-12-31T00:00"></label>
+                <label class="pm-field"><span>自动下架时刻（北京时间）</span><input id="fpmEnd" class="cp-soft" maxlength="16" placeholder="2027-01-03T23:59"></label>
+              </div>
+              <div class="toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0">
+                <button class="btn btn-primary" id="fpmSave" type="button">保存定时窗口</button>
+                <button class="btn btn-ghost" id="fpmExt1" type="button">延长 1 天</button>
+                <button class="btn btn-ghost" id="fpmExt3" type="button">延长 3 天</button>
+                <button class="btn btn-ghost" id="fpmExt7" type="button">延长 7 天</button>
+                <button class="btn btn-ghost" id="fpmCheck" type="button">按边界时刻校验</button>
+              </div>
+              <div id="fpmState" class="pm-hint"></div>
+              <div id="fpmCheckBox" class="pm-hint" style="margin-top:8px"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-card" style="margin-bottom:16px">
+          <div class="pm-editor-title">物料与装饰 · 站内展示勾选</div>
+          <div id="fpmLunarNote" class="pm-hint" style="margin:6px 0 10px"></div>
+          <div id="fpmMats" class="fpm-mats"></div>
+          <div class="toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+            <button class="btn btn-primary" id="fpmMatsSave" type="button">保存物料与装饰</button>
+            <span class="pm-hint">勾选会同步到下方 1-6 号分区，保存后主站立即生效</span>
+          </div>
+        </div>
+
+        <div class="table-card" style="margin-bottom:16px">
+          <div class="pm-editor-title">内容统一上架 · 范围与状态复查</div>
+          <p class="sub-note" style="margin:6px 0 8px">扫描节日总控 / 横幅 / 广告 / 公告 / 商品 / AI 入口六个模块的未上架条目，一键上架并记录最近 20 次操作，可复查范围与结果。</p>
+          <div id="fpmPubMsg" class="pm-hint" style="margin:0 0 10px"></div>
+          <div class="toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+            <button class="btn btn-primary" id="fpmPubAll" type="button">一键全部上架</button>
+            <button class="btn btn-ghost" id="fpmPubReload" type="button">刷新清单</button>
+          </div>
+          <div id="fpmPub"></div>
+          <div class="pm-editor-title" style="margin-top:16px;font-size:13px">上架记录</div>
+          <div id="fpmLog" class="pm-hint" style="margin-top:6px"></div>
+        </div>
+
 
         <div class="table-card" style="margin-bottom:16px">
           <div class="toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -2224,7 +2310,7 @@ td.check-col { width: 34px; text-align: center; }
             <label class="pm-field pm-inline"><input type="checkbox" id="fsPropOn"><span>启用头像道具</span></label>
             <label class="pm-field"><span>道具标识（年度唯一，换新道具请改）</span><input id="fsPropKey" class="cp-soft" maxlength="48" placeholder="xmas-wreath-2026"></label>
             <label class="pm-field"><span>道具名称</span><input id="fsPropName" class="cp-soft" maxlength="24" placeholder="圣诞花环"></label>
-            <label class="pm-field"><span>造型</span><select id="fsPropStyle" class="cp-soft"><option value="wreath">圣诞花环圆环</option><option value="santa">圣诞帽</option><option value="star">星星光环</option></select></label>
+            <label class="pm-field"><span>造型</span><select id="fsPropStyle" class="cp-soft"><option value="wreath">圣诞花环圆环</option><option value="santa">圣诞帽</option><option value="star">星星光环</option><option value="fireworks">烟花光环（元旦）</option><option value="newyear">新年光晕</option></select></label>
             <label class="pm-field"><span>有效天数（1-31，自领取起）</span><input id="fsPropDays" class="cp-soft" type="number" min="1" max="31" value="3"></label>
             <label class="pm-field pm-inline"><input type="checkbox" id="fsPropAuto"><span>领取后自动佩戴</span></label>
           </div>
@@ -5052,6 +5138,469 @@ td.check-col { width: 34px; text-align: center; }
     return out;
   }
 
+  /* ===== 节日庆祝管理（日历 / 定时上下架 / 物料勾选）+ 内容统一上架 =====
+     数据全部来自 /api/admin/festival-panel（与主站 /api/festival 共用 site:festival:v2 与各内容模块 KV），
+     不另建体系：物料勾选最终同步到 1-6 号分区控件后走原有保存通道，保证与旧面板字段一致。 */
+  /* 后台管理接口：同源优先 → 主站域名 → 后台站基址。
+     admin.html/index.html 可能部署在主站或后台域名，而节日相关路由只存在于主站 functions，
+     因此逐个基址尝试，避免面板读不到数据（非 JSON 响应即视为该站点无此路由）。 */
+  function fpmBases() {
+    var list = [''];
+    list.push('https://henry126923.pages.dev');
+    if (typeof recApiBase === 'function') {
+      var rb = recApiBase();
+      if (rb && list.indexOf(rb) < 0) list.push(rb);
+    }
+    return list;
+  }
+
+  function fpmApi(path, opts) {
+    opts = opts || {};
+    var bases = fpmBases();
+    function attempt(i) {
+      if (i >= bases.length) return Promise.reject(new Error('接口不可用（已尝试 ' + bases.length + ' 个地址）：' + path));
+      var base = bases[i];
+      var headers = { 'Accept': 'application/json' };
+      var tk = (typeof recApiToken === 'function') ? recApiToken() : '';
+      if (tk) headers['X-Admin-Token'] = tk;
+      var init = { method: opts.method || 'GET', headers: headers, credentials: 'include' };
+      if (opts.body) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
+      return fetch(base + path, init).then(function (res) {
+        return res.text().then(function (txt) {
+          var data = null;
+          try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = null; }
+          if (res.status === 404 || data === null) return attempt(i + 1);
+          if (!res.ok) {
+            var err = new Error((data && (data.error || data.message)) || ('HTTP ' + res.status));
+            err.status = res.status;
+            throw err;
+          }
+          return data;
+        });
+      }, function () {
+        return attempt(i + 1);
+      });
+    }
+    return attempt(0);
+  }
+
+  var FPM = { data: null, mIdx: 0, bound: false };
+
+  var FPM_REASON = {
+    in_window: '生效中',
+    not_started: '未到上架时刻',
+    expired: '已超时自动下架',
+    bad_window: '起止时间有误',
+    master_off: '节日总开关关闭'
+  };
+
+  /* 物料与装饰：path 为配置字段；带 sync 的同步到对应分区控件，保存时沿用原通道 */
+  var FPM_MATS = [
+    { name: '节日横幅', path: 'banner.on', sync: 'fsBannerOn', desc: '首屏节日横幅（元旦=红金「元旦快乐」）' },
+    { name: '节日弹窗', path: 'popup.on', sync: 'fsPopupOn', desc: '访客弹出的节日卡片' },
+    { name: '弹窗烟花', path: 'popup.fireworks', desc: '弹窗内烟花粒子层（元旦专用）' },
+    { name: '开场涂装', path: 'intro.on', sync: 'fsIntroOn', desc: '进站开场飞机动画' },
+    { name: '首屏换一批', path: 'hero.on', sync: 'fsHeroOn', desc: '首屏机型节日轮换' },
+    { name: '入场音乐', path: 'music.on', sync: 'fsMusicOn', desc: '需先在音乐分区配置音源' },
+    { name: '头像框道具总开关', path: 'prop.on', sync: 'fsPropOn', desc: '我的页可领 / 可佩戴' },
+    { name: '元旦烟花头像框', path: 'frames:newyear-fireworks-2027', desc: '我的页头像框收藏栏' },
+    { name: '圣诞花环头像框（历史）', path: 'frames:xmas-wreath-2026', desc: '已过期，默认保留展示' }
+  ];
+
+  function fpmEl(id) { return document.getElementById(id); }
+
+  function fpmEsc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function fpmMsg(t, bad) {
+    var el = fpmEl('fpmMsg');
+    if (!el) return;
+    el.innerHTML = t || '';
+    el.style.color = bad ? '#c0392b' : '';
+  }
+
+  /* 北京时间字符串 → 毫秒；isEnd 时取该分钟的最后一毫秒 */
+  function fpmMs(v, isEnd) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return NaN;
+    var t = s;
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) t = s + ':00+08:00';
+    else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(s)) t = s + '+08:00';
+    var ms = Date.parse(t);
+    if (!Number.isFinite(ms)) return NaN;
+    return isEnd ? ms + 59999 : ms;
+  }
+
+  function fpmPad(n) { return (n < 10 ? '0' : '') + n; }
+
+  function fpmFmt(ms) {
+    var d = new Date(ms + 8 * 3600000);
+    return d.getUTCFullYear() + '-' + fpmPad(d.getUTCMonth() + 1) + '-' + fpmPad(d.getUTCDate())
+      + 'T' + fpmPad(d.getUTCHours()) + ':' + fpmPad(d.getUTCMinutes()) + ':' + fpmPad(d.getUTCSeconds());
+  }
+
+  function fpmAutoDone() {
+    try { return window.localStorage.getItem('fpm_autopublish_v1') === '1'; } catch (e) { return true; }
+  }
+
+  function fpmMarkAuto() {
+    try { window.localStorage.setItem('fpm_autopublish_v1', '1'); } catch (e) {}
+  }
+
+  function fpmLoad() {
+    fpmMsg('加载中…');
+    fpmApi('/api/admin/festival-panel').then(function (d) {
+      if (!d || !d.ok) throw new Error('返回数据异常');
+      FPM.data = d;
+      fpmRenderSchedule(d.schedule || {});
+      fpmRenderMats(d.config || {});
+      fpmRenderCal();
+      fpmRenderPublish(d.publish || {});
+      fpmRenderLog(d.log || []);
+      fpmMsg('已加载 · 服务端时间 ' + fpmEsc(d.serverNowLocal || '') + (d.stored ? ' · 读取到已保存配置' : ' · 当前为内置默认配置'));
+      /* 首次进入若仍有未上架条目，自动执行一次统一上架（只自动一次，之后交由按钮控制，避免覆盖后续人工下架决定） */
+      if (((d.publish || {}).totalOff || 0) > 0 && !fpmAutoDone()) {
+        fpmMarkAuto();
+        fpmPublish(null);
+      }
+    }).catch(function (e) {
+      fpmMsg('加载失败：' + fpmEsc((e && e.message) ? e.message : e) + '（请确认已登录后台）', true);
+    });
+  }
+
+  function fpmRenderSchedule(s) {
+    var st = fpmEl('fpmStart');
+    var en = fpmEl('fpmEnd');
+    if (st && s.startAt) st.value = s.startAt;
+    if (en && s.endAt) en.value = s.endAt;
+    var box = fpmEl('fpmState');
+    if (!box) return;
+    var rows = [];
+    rows.push('节日：' + fpmEsc(s.label || '') + '（' + fpmEsc(s.festival || '') + '）');
+    rows.push('当前状态：<b>' + (s.active ? '已生效' : '未生效') + '</b> · ' + fpmEsc(FPM_REASON[s.reason] || s.reason || ''));
+    rows.push('生效窗口：' + fpmEsc(s.windowStart || s.startDate || '-') + ' → ' + fpmEsc(s.windowEnd || s.endDate || '-'));
+    if (s.nextStartAt) rows.push('下次自动上架：' + fpmEsc(s.nextStartAt));
+    if (s.nextEndAt) rows.push('自动下架时刻：' + fpmEsc(s.nextEndAt));
+    rows.push('服务端时间：' + fpmEsc(s.serverNow || ''));
+    box.innerHTML = rows.join('<br>');
+  }
+
+  /* ---- 日历组件 ---- */
+  function fpmRenderCal() {
+    var d = FPM.data;
+    if (!d || !d.calendar) return;
+    var months = d.calendar.months || [];
+    if (!months.length) return;
+    var idx = Math.min(Math.max(FPM.mIdx, 0), months.length - 1);
+    FPM.mIdx = idx;
+    var m = months[idx];
+
+    var nav = fpmEl('fpmCalNav');
+    if (nav) {
+      nav.innerHTML = '<button class="btn btn-ghost" id="fpmPrev" type="button">‹ 上一月</button>'
+        + '<span class="fpm-cal-title">' + fpmEsc(m.label) + '</span>'
+        + '<button class="btn btn-ghost" id="fpmNext" type="button">下一月 ›</button>';
+      var prev = fpmEl('fpmPrev');
+      var next = fpmEl('fpmNext');
+      if (prev) prev.onclick = function () { FPM.mIdx = Math.max(0, FPM.mIdx - 1); fpmRenderCal(); };
+      if (next) next.onclick = function () { FPM.mIdx = Math.min(months.length - 1, FPM.mIdx + 1); fpmRenderCal(); };
+    }
+
+    var grid = fpmEl('fpmCalGrid');
+    if (grid) {
+      var festMap = {};
+      (m.festivals || []).forEach(function (f) { festMap[Number(String(f.date).slice(8, 10))] = f; });
+      var startWd = new Date(Date.UTC(m.year, m.month - 1, 1)).getUTCDay();
+      var daysIn = new Date(Date.UTC(m.year, m.month, 0)).getUTCDate();
+      var today = (d.serverNowLocal || '').slice(0, 10);
+      var sWin = (d.schedule && d.schedule.windowStart) ? d.schedule.windowStart.slice(0, 10) : '';
+      var eWin = (d.schedule && d.schedule.windowEnd) ? d.schedule.windowEnd.slice(0, 10) : '';
+      var wd = ['日', '一', '二', '三', '四', '五', '六'];
+      var html = '';
+      for (var w = 0; w < 7; w++) html += '<div class="fpm-cell fpm-wd">' + wd[w] + '</div>';
+      for (var b = 0; b < startWd; b++) html += '<div class="fpm-cell fpm-empty"></div>';
+      for (var day = 1; day <= daysIn; day++) {
+        var ds = m.year + '-' + fpmPad(m.month) + '-' + fpmPad(day);
+        var f = festMap[day];
+        var cls = 'fpm-cell fpm-day';
+        if (f) cls += ' fpm-fest' + (f.level === 1 ? ' fpm-lv1' : '');
+        if (ds === today) cls += ' fpm-today';
+        if (ds === sWin || ds === eWin) cls += ' fpm-sel';
+        html += '<div class="' + cls + '" data-date="' + ds + '"><span class="fpm-dnum">' + day + '</span>'
+          + (f ? '<span class="fpm-tag">' + fpmEsc(f.name) + '</span>' : '') + '</div>';
+      }
+      grid.innerHTML = html;
+      grid.onclick = function (ev) {
+        var t = ev.target;
+        while (t && t !== grid && !t.getAttribute('data-date')) t = t.parentNode;
+        if (!t || t === grid) return;
+        var ds = t.getAttribute('data-date');
+        if (!ds) return;
+        var a = fpmEl('fpmStart');
+        var e2 = fpmEl('fpmEnd');
+        if (a) a.value = ds + 'T00:00';
+        if (e2) e2.value = ds + 'T23:59';
+        fpmMsg('已把 ' + fpmEsc(ds) + ' 设为起止日期，确认后点「保存定时窗口」', false);
+      };
+    }
+
+    var reco = fpmEl('fpmReco');
+    if (reco) {
+      var fs2 = m.festivals || [];
+      if (!fs2.length) {
+        reco.innerHTML = '<div class="pm-hint">本月无内置大节日，可直接点日期自定义窗口</div>';
+      } else {
+        reco.innerHTML = fs2.map(function (x) {
+          return '<div class="fpm-reco-row"><span class="fpm-reco-name">' + fpmEsc(x.name) + '</span>'
+            + '<span class="fpm-reco-date">' + fpmEsc(x.date) + '</span>'
+            + '<span class="fpm-hint" style="flex:1">建议物料：' + fpmEsc((x.mats || []).join(' / ')) + '</span>'
+            + '<button class="btn btn-ghost fpm-reco-use" type="button" data-date="' + fpmEsc(x.date) + '">用这天</button></div>';
+        }).join('');
+        reco.onclick = function (ev) {
+          var t = ev.target;
+          if (!t || !t.getAttribute || !t.getAttribute('data-date')) return;
+          var ds = t.getAttribute('data-date');
+          var a = fpmEl('fpmStart');
+          var e2 = fpmEl('fpmEnd');
+          if (a) a.value = ds + 'T00:00';
+          if (e2) e2.value = ds + 'T23:59';
+          fpmMsg('已套用 ' + fpmEsc(ds) + '，确认后点「保存定时窗口」', false);
+        };
+      }
+    }
+  }
+
+  /* ---- 物料与装饰 ---- */
+  function fpmMatState(cfg, path) {
+    var frames = (cfg.prop || {}).frames || [];
+    if (path === 'banner.on') return !!(cfg.banner && cfg.banner.on);
+    if (path === 'popup.on') return !!(cfg.popup && cfg.popup.on);
+    if (path === 'popup.fireworks') return !!(cfg.popup && cfg.popup.fireworks);
+    if (path === 'intro.on') return !!(cfg.intro && cfg.intro.on);
+    if (path === 'hero.on') return !!(cfg.hero && cfg.hero.on);
+    if (path === 'music.on') return !!(cfg.music && cfg.music.on);
+    if (path === 'prop.on') return !!(cfg.prop && cfg.prop.on);
+    if (path.indexOf('frames:') === 0) {
+      var key = path.slice(7);
+      var on = false;
+      frames.forEach(function (f) { if (f && f.key === key) on = f.enabled !== false; });
+      return on;
+    }
+    return false;
+  }
+
+  function fpmRenderMats(cfg) {
+    var box = fpmEl('fpmMats');
+    if (!box) return;
+    box.innerHTML = FPM_MATS.map(function (m) {
+      var on = fpmMatState(cfg, m.path);
+      return '<label class="fpm-mat-row"><input type="checkbox" class="fpm-mat" data-path="' + m.path + '"'
+        + (m.sync ? ' data-sync="' + m.sync + '"' : '')
+        + (on ? ' checked' : '') + '><span>' + fpmEsc(m.name) + '<small>' + fpmEsc(m.desc) + '</small></span></label>';
+    }).join('');
+    var ln = fpmEl('fpmLunarNote');
+    if (ln && FPM.data && FPM.data.calendar) {
+      var lunar = (FPM.data.calendar.lunar || []).map(function (x) { return x.name; });
+      ln.innerHTML = '农历节日（' + fpmEsc(lunar.join(' · ')) + '）日期按农历变动，日历未写死，请按当年公历核对后手动选日期。';
+    }
+  }
+
+  function fpmSaveMats() {
+    var cfg = JSON.parse(JSON.stringify(FS.cfg || {}));
+    if (!cfg.banner) cfg.banner = {};
+    if (!cfg.popup) cfg.popup = {};
+    if (!cfg.intro) cfg.intro = {};
+    if (!cfg.hero) cfg.hero = {};
+    if (!cfg.music) cfg.music = {};
+    if (!cfg.prop) cfg.prop = {};
+    if (!cfg.prop.frames) cfg.prop.frames = [];
+    var list = document.querySelectorAll('.fpm-mat');
+    var miss = [];
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      var path = el.getAttribute('data-path') || '';
+      var sync = el.getAttribute('data-sync');
+      var on = !!el.checked;
+      if (sync) { var t = fpmEl(sync); if (t) t.checked = on; }
+      if (path === 'banner.on') cfg.banner.on = on;
+      else if (path === 'popup.on') cfg.popup.on = on;
+      else if (path === 'popup.fireworks') cfg.popup.fireworks = on;
+      else if (path === 'intro.on') cfg.intro.on = on;
+      else if (path === 'hero.on') cfg.hero.on = on;
+      else if (path === 'music.on') cfg.music.on = on;
+      else if (path === 'prop.on') cfg.prop.on = on;
+      else if (path.indexOf('frames:') === 0) {
+        var key = path.slice(7);
+        var hit = false;
+        cfg.prop.frames.forEach(function (f) { if (f && f.key === key) { f.enabled = on; hit = true; } });
+        if (!hit) miss.push(key);
+      }
+    }
+    FS.cfg = cfg;
+    if (miss.length) {
+      fpmMsg('收藏栏没有这些框，已忽略：' + fpmEsc(miss.join('、')), true);
+    } else {
+      fpmMsg('正在保存物料与装饰…');
+    }
+    fsSave();
+  }
+
+  /* ---- 提交定时窗口 / 延长 / 校验 ---- */
+  function fpmPostSchedule(body, okText) {
+    fpmMsg('提交中…');
+    return fpmApi('/api/admin/festival-panel', { method: 'POST', body: body }).then(function (d) {
+      if (!d || !d.ok) throw new Error('返回数据异常');
+      if (d.config) FPM.data = FPM.data || {};
+      if (FPM.data) FPM.data.schedule = d.schedule;
+      fpmRenderSchedule(d.schedule || {});
+      fpmRenderCal();
+      fpmMsg(okText || ('已保存 · ' + (d.schedule && d.schedule.active ? '当前生效中' : '当前未生效')));
+      return d;
+    }).catch(function (e) {
+      fpmMsg('保存失败：' + fpmEsc((e && e.message) ? e.message : e), true);
+    });
+  }
+
+  function fpmSaveSchedule() {
+    var a = fpmEl('fpmStart');
+    var b = fpmEl('fpmEnd');
+    var sv = a ? String(a.value || '').trim() : '';
+    var ev = b ? String(b.value || '').trim() : '';
+    if (!sv && !ev) { fpmMsg('请至少填写一个起止时刻（YYYY-MM-DDTHH:mm）', true); return; }
+    if ((sv && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(sv)) || (ev && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(ev))) {
+      fpmMsg('时刻格式应为 YYYY-MM-DDTHH:mm，例如 2026-12-31T00:00', true);
+      return;
+    }
+    fpmPostSchedule({ action: 'schedule', startAt: sv, endAt: ev }, '定时窗口已保存 · 到点自动上架、超时自动下架');
+  }
+
+  function fpmExtend(days) {
+    fpmPostSchedule({ action: 'schedule', extendDays: days }, '已延长 ' + days + ' 天');
+  }
+
+  /* 边界校验：上架前 1 分钟应未生效、上架时刻应生效、下架最后一刻应生效、下架后 1 秒应失效 */
+  function fpmCheck() {
+    var a = fpmEl('fpmStart');
+    var b = fpmEl('fpmEnd');
+    var sMs = fpmMs(a ? a.value : '', false);
+    var eMs = fpmMs(b ? b.value : '', true);
+    var box = fpmEl('fpmCheckBox');
+    if (!Number.isFinite(sMs) || !Number.isFinite(eMs)) {
+      fpmMsg('请先填写完整的起止时刻再校验', true);
+      return;
+    }
+    var pts = [
+      { ms: sMs - 60000, want: false, label: '上架前 1 分钟' },
+      { ms: sMs, want: true, label: '上架时刻（整点）' },
+      { ms: eMs, want: true, label: '下架前最后一毫秒' },
+      { ms: eMs + 1000, want: false, label: '下架后 1 秒' }
+    ];
+    if (box) box.innerHTML = '校验中…';
+    var jobs = pts.map(function (p) {
+      return fpmApi('/api/admin/festival-panel', { method: 'POST', body: { action: 'preview', at: fpmFmt(p.ms) } })
+        .then(function (d) {
+          var got = !!(d && d.active);
+          return { label: p.label, at: fpmFmt(p.ms), want: p.want, got: got, reason: (d && d.reason) || '', ok: got === p.want };
+        });
+    });
+    Promise.all(jobs).then(function (rows) {
+      var allOk = rows.every(function (r) { return r.ok; });
+      if (box) {
+        box.innerHTML = '<b>边界校验' + (allOk ? '全部通过' : '存在异常') + '</b><br>' + rows.map(function (r) {
+          return (r.ok ? '✓ ' : '✗ ') + r.label + '（' + fpmEsc(r.at) + '）→ '
+            + (r.got ? '生效' : '未生效') + ' · ' + fpmEsc(FPM_REASON[r.reason] || r.reason || '');
+        }).join('<br>');
+        box.style.color = allOk ? '' : '#c0392b';
+      }
+    }).catch(function (e) {
+      if (box) box.innerHTML = '校验失败：' + fpmEsc((e && e.message) ? e.message : e);
+    });
+  }
+
+  /* ---- 统一上架 ---- */
+  function fpmRenderPublish(p) {
+    var box = fpmEl('fpmPub');
+    var msg = fpmEl('fpmPubMsg');
+    if (!box) return;
+    var mods = p.modules || [];
+    if (msg) {
+      msg.innerHTML = '共 <b>' + (p.totalOff || 0) + '</b> 项未上架 · 已扫描 ' + mods.length + ' 个模块';
+    }
+    var html = '<table class="fpm-pub-table"><thead><tr><th style="width:110px">模块</th><th style="width:70px">条目</th>'
+      + '<th style="width:130px">上架状态</th><th>条目明细</th><th style="width:100px">操作</th></tr></thead><tbody>';
+    mods.forEach(function (m) {
+      var show = (m.items || []).slice(0, 40).map(function (it) {
+        return fpmEsc(it.name) + (it.enabled ? '<span class="fpm-chip on">已上架</span>' : '<span class="fpm-chip off">未上架</span>');
+      }).join(' ');
+      if ((m.items || []).length > 40) show += ' …共 ' + m.items.length + ' 条';
+      html += '<tr><td>' + fpmEsc(m.name) + '</td><td>' + (m.total || 0) + '</td><td>'
+        + (m.off ? '<span class="fpm-chip off">' + m.off + ' 项未上架</span>' : '<span class="fpm-chip on">全部已上架</span>')
+        + '</td><td class="fpm-items">' + (show || '—') + '</td><td>'
+        + (m.off ? '<button class="btn btn-ghost fpm-pub-one" type="button" data-mod="' + fpmEsc(m.id) + '">上架本模块</button>' : '—')
+        + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    box.innerHTML = html;
+    box.onclick = function (ev) {
+      var t = ev.target;
+      if (!t || !t.getAttribute || !t.getAttribute('data-mod')) return;
+      fpmPublish([t.getAttribute('data-mod')]);
+    };
+  }
+
+  function fpmRenderLog(log) {
+    var box = fpmEl('fpmLog');
+    if (!box) return;
+    if (!log || !log.length) { box.innerHTML = '暂无上架记录'; return; }
+    box.innerHTML = log.slice(0, 10).map(function (x) {
+      var mods = (x.modules || []).map(function (m) {
+        return fpmEsc(m.name) + ' +' + (m.changed || 0) + (m.skipped ? '（' + fpmEsc(m.skipped) + '）' : '') + (m.error ? '（失败：' + fpmEsc(m.error) + '）' : '');
+      }).join('，');
+      return '<div style="margin-bottom:4px">' + fpmEsc(x.atLocal || x.at || '') + ' · 上架 ' + (x.changed || 0) + ' 项 · ' + mods + '</div>';
+    }).join('');
+  }
+
+  function fpmPublish(mods) {
+    var body = { action: 'publishAll' };
+    if (mods && mods.length) body.modules = mods;
+    var msg = fpmEl('fpmPubMsg');
+    if (msg) msg.innerHTML = '上架中…';
+    fpmApi('/api/admin/festival-panel', { method: 'POST', body: body }).then(function (d) {
+      if (!d || !d.ok) throw new Error('返回数据异常');
+      fpmRenderPublish(d.publish || {});
+      fpmRenderLog(d.log || []);
+      var left = (d.publish && d.publish.totalOff) || 0;
+      if (msg) {
+        msg.innerHTML = '本次上架 <b>' + (d.changed || 0) + '</b> 项' + (mods && mods.length ? '（模块：' + fpmEsc(mods.join('、')) + '）' : '（全部模块）')
+          + ' · 剩余未上架 <b>' + left + '</b> 项';
+      }
+      if (d.config) { fpmRenderMats(d.config); }
+      fpmMsg('统一上架完成 · 本次上架 ' + (d.changed || 0) + ' 项，剩余未上架 ' + left + ' 项');
+    }).catch(function (e) {
+      if (msg) msg.innerHTML = '上架失败：' + fpmEsc((e && e.message) ? e.message : e);
+    });
+  }
+
+  function fpmBind() {
+    if (FPM.bound) return;
+    FPM.bound = true;
+    var b1 = fpmEl('fpmSave'); if (b1) b1.onclick = fpmSaveSchedule;
+    var b2 = fpmEl('fpmExt1'); if (b2) b2.onclick = function () { fpmExtend(1); };
+    var b3 = fpmEl('fpmExt3'); if (b3) b3.onclick = function () { fpmExtend(3); };
+    var b4 = fpmEl('fpmExt7'); if (b4) b4.onclick = function () { fpmExtend(7); };
+    var b5 = fpmEl('fpmCheck'); if (b5) b5.onclick = fpmCheck;
+    var b6 = fpmEl('fpmMatsSave'); if (b6) b6.onclick = fpmSaveMats;
+    var b7 = fpmEl('fpmPubAll'); if (b7) b7.onclick = function () { fpmPublish(null); };
+    var b8 = fpmEl('fpmPubReload'); if (b8) b8.onclick = fpmLoad;
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', fpmBind);
+  } else {
+    fpmBind();
+  }
+
   // ===== 节日活动总控（圣诞主题 · 一键牵动全站：开场涂装 / 弹窗轮回 / 音乐 / 头像道具 / 换一批 / 横幅） =====
   var FS = (window.FS || { cfg: null, pool: [], loadedAt: 0 });
 
@@ -5072,7 +5621,7 @@ td.check-col { width: 34px; text-align: center; }
   }
   function fsApi(path, opts) {
     opts = opts || {};
-    return recRequest(path, opts).then(function (data) {
+    return fpmApi(path, opts).then(function (data) {
       if (!data) throw new Error('返回数据格式异常');
       return data;
     });
@@ -5223,12 +5772,20 @@ td.check-col { width: 34px; text-align: center; }
       var r = rows[i];
       var g = function (sel) { var e = r.querySelector(sel); return e ? e.value : ''; };
       var cb = r.querySelector('.fs-b-on');
+      var prev = null;
+      var pid = r.getAttribute('data-id');
+      var prevItems = ((FS.cfg || {}).banner && FS.cfg.banner.items) || [];
+      for (var pi = 0; pi < prevItems.length; pi++) {
+        if (prevItems[pi] && prevItems[pi].id === pid) prev = prevItems[pi];
+      }
       out.push({
-        id: r.getAttribute('data-id'),
+        id: pid,
         title: g('.fs-b-title'),
         sub: g('.fs-b-sub'),
         href: g('.fs-b-href'),
-        image: '',
+        /* image / tone 旧表单无输入项，从现有配置原样带回，避免保存把封面图与元旦色调清掉 */
+        image: (prev && prev.image) || '',
+        tone: (prev && prev.tone) || '',
         enabled: cb ? !!cb.checked : true
       });
     }
@@ -5296,6 +5853,8 @@ td.check-col { width: 34px; text-align: center; }
     }).catch(function (e) {
       fsMsg('加载失败：' + (e && e.message ? e.message : e) + '（请确认已登录后台）', true);
     });
+    fpmBind();
+    fpmLoad();
   }
 
   function fsCollect() {
@@ -5321,6 +5880,9 @@ td.check-col { width: 34px; text-align: center; }
       sub: p.sub || '',
       badge: p.badge || 'MERRY CHRISTMAS',
       tree: fsChk('fsPopupTree'),
+      /* 元旦新增字段：旧表单无输入项，原样带回 */
+      fireworks: (typeof p.fireworks === 'boolean') ? p.fireworks : true,
+      yearBadge: p.yearBadge || '',
       rotate: fsChk('fsPopupRotate'),
       rotation: fsCollectRotation()
     };
@@ -5333,13 +5895,16 @@ td.check-col { width: 34px; text-align: center; }
       remember: fsChk('fsMusicRemember'),
       title: fsVal('fsMusicTitle')
     };
+    var pp = cfg.prop || {};
     cfg.prop = {
       on: fsChk('fsPropOn'),
       key: fsVal('fsPropKey'),
       name: fsVal('fsPropName'),
-      style: fsVal('fsPropStyle') || 'wreath',
+      style: fsVal('fsPropStyle') || pp.style || 'wreath',
       autoEquip: fsChk('fsPropAuto'),
-      days: fsNum('fsPropDays', 3)
+      days: fsNum('fsPropDays', 3),
+      /* 头像框收藏栏（我的页）由「节日庆祝管理」维护，这里原样带回，避免旧表单把 frames 冲掉 */
+      frames: pp.frames || []
     };
     var ids = fsSelectedIds();
     cfg.hero = {

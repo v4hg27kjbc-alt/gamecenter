@@ -1,24 +1,25 @@
 /**
- * /api/festival-prop —— 节日限定头像道具接口（当前为圣诞花环）
+ * /api/festival-prop —— 节日限定头像框道具接口（2027 元旦：烟花框 + 收藏栏）
  *
  * 存储：KV 绑定 SMS_KV（与账号体系同一 KV），键 prop:<propKey>:<uid>
- *   { uid, key, name, claimedAt, expiresAt, wear }
+ *   { uid, key, name, style, claimedAt, expiresAt, wear }
  * 登录校验：与 /api/account 同一套令牌（HMAC-SHA256，密钥 TOKEN_SECRET / AI_HASH_SALT）。
  *
  * GET  /api/festival-prop        需登录（请求头 x-gc-token 或 x-gc-acct-token）
- *   → { ok, active, prop, owned, wear, expiresAt }
- * POST /api/festival-prop        需登录，body: { action:'claim'|'wear'|'takeoff' }
- *   claim   在活动有效期内领取（重复领取幂等）
- *   wear    佩戴 / takeoff 取下
+ *   → { ok, active, prop, frames:[{key,name,style,festival,desc,available,owned,wear,expiresAt}] }
+ * POST /api/festival-prop        需登录
+ *   { action:'claim',    key? }   领取单个（默认主道具 key，重复领取幂等）
+ *   { action:'claimAll' }         一次性领取收藏栏内全部已开放头像框
+ *   { action:'wear'|'takeoff', key? }  佩戴 / 取下（同一时间只戴一个，戴上新的自动取下旧的）
  *
  * 说明：道具是否出现完全由 /api/festival 的 prop 配置 + 有效期决定，后台关掉即整条链路失效。
  */
 
 import { json, fail, preflight, readBody, str, nowIso } from './_lib/admutils.js';
-import { normalizeConfig, windowState } from './festival.js';
+import { normalizeConfig, windowState, frameState } from './festival.js';
 
 const ACCOUNT_KV = 'SMS_KV';
-const FESTIVAL_KEY = 'site:festival:v1';
+const FESTIVAL_KEY = 'site:festival:v2';
 
 function b64uDecode(s) {
   const t = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
@@ -63,17 +64,12 @@ function tokenOf(request, body) {
   );
 }
 
-function noStore(request) {
-  return json({}, 200, request);
-}
-
 function out(data, status, request) {
-  const res = json(data, status || 200, request, {
+  return json(data, status || 200, request, {
     'Cache-Control': 'no-store, no-cache, must-revalidate',
     'CDN-Cache-Control': 'no-store',
     Pragma: 'no-cache'
   });
-  return res;
 }
 
 async function readFestival(env) {
@@ -89,17 +85,66 @@ async function readFestival(env) {
   }
 }
 
-function propStorageKey(cfg, uid) {
-  return 'prop:' + cfg.prop.key + ':' + uid;
+function propStorageKey(propKey, uid) {
+  return 'prop:' + propKey + ':' + uid;
 }
 
-function windowEndMs(cfg) {
+/** 收藏栏：配置里的 frames；若后台没配 frames，至少把主道具作为一个框返回 */
+function frameList(cfg) {
+  const list = (cfg.prop.frames || []).slice();
+  if (!list.length) {
+    list.push({
+      key: cfg.prop.key,
+      name: cfg.prop.name,
+      style: cfg.prop.style,
+      festival: cfg.label || '',
+      startDate: '',
+      endDate: '',
+      desc: '',
+      enabled: true
+    });
+  }
+  return list;
+}
+
+function findFrame(cfg, key) {
+  const k = str(key, 48) || cfg.prop.key;
+  const list = frameList(cfg);
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].key === k) return list[i];
+  }
+  // 配置里没有但请求了主道具 key
+  if (k === cfg.prop.key) {
+    return { key: cfg.prop.key, name: cfg.prop.name, style: cfg.prop.style, festival: cfg.label || '', startDate: '', endDate: '', desc: '', enabled: true };
+  }
+  return null;
+}
+
+/** 过期时间：优先该框自己的窗口结束；否则取「总窗口结束」与「今天 + prop.days」中较晚的一个 */
+function expiryIso(cfg, frame) {
+  const now = Date.now();
+  const fw = frameState(frame);
+  if (fw && fw.endMs) return new Date(fw.endMs).toISOString();
   const w = windowState(cfg);
-  if (!w.endMs) return 0;
-  // 道具可用到活动窗口结束（后台配 days 少于窗口时以 days 为准）
   const daysMs = Math.max(1, cfg.prop.days) * 86400000;
-  const byDays = w.startMs + daysMs - 1;
-  return byDays < w.endMs ? byDays : w.endMs;
+  const byDays = (w.startMs || now) + daysMs - 1;
+  let endMs = w.endMs || byDays;
+  if (byDays > endMs) endMs = byDays;
+  if (!endMs || endMs < now) endMs = now + daysMs;
+  return new Date(endMs).toISOString();
+}
+
+function readRec(raw) {
+  if (!raw) return null;
+  try {
+    const rec = JSON.parse(raw);
+    if (!rec || !rec.key) return null;
+    if (rec.expiresAt) {
+      const exp = new Date(rec.expiresAt).getTime();
+      if (Number.isFinite(exp) && exp < Date.now()) return null;
+    }
+    return rec;
+  } catch (e) { return null; }
 }
 
 function publicProp(cfg, rec, active) {
@@ -107,13 +152,42 @@ function publicProp(cfg, rec, active) {
   return {
     key: rec.key,
     name: rec.name,
-    style: cfg.prop.style,
+    style: (rec.style || cfg.prop.style),
     owned: true,
     wear: !!rec.wear,
     claimedAt: rec.claimedAt || '',
     expiresAt: rec.expiresAt || '',
     active: !!active
   };
+}
+
+function publicFrame(cfg, frame, rec, active) {
+  const fs = frameState(frame);
+  return {
+    key: frame.key,
+    name: frame.name,
+    style: frame.style,
+    festival: frame.festival || '',
+    desc: frame.desc || '',
+    period: frame.startDate && frame.endDate ? (frame.startDate + ' ~ ' + frame.endDate) : '',
+    available: !!(active && fs.available),
+    owned: !!(rec && rec.owned !== false),
+    wear: !!(rec && rec.wear),
+    claimedAt: rec && rec.claimedAt ? rec.claimedAt : '',
+    expiresAt: rec && rec.expiresAt ? rec.expiresAt : ''
+  };
+}
+
+async function loadAll(kv, cfg, uid) {
+  const list = frameList(cfg);
+  const map = {};
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i];
+    let raw = null;
+    try { raw = await kv.get(propStorageKey(f.key, uid)); } catch (e) { raw = null; }
+    map[f.key] = readRec(raw);
+  }
+  return map;
 }
 
 export async function onRequestOptions(context) {
@@ -133,21 +207,16 @@ export async function onRequestGet(context) {
   const cfg = await readFestival(env);
   const w = windowState(cfg);
   const active = !!(cfg.master && w.active && cfg.prop.on);
-  let rec = null;
-  try {
-    const raw = await kv.get(propStorageKey(cfg, p.u));
-    rec = raw ? JSON.parse(raw) : null;
-  } catch (e) { rec = null; }
-  // 过期即视为未持有
-  if (rec && rec.expiresAt) {
-    const exp = new Date(rec.expiresAt).getTime();
-    if (Number.isFinite(exp) && exp < Date.now()) rec = null;
-  }
+  const map = await loadAll(kv, cfg, p.u);
+  const list = frameList(cfg);
+  const frames = list.map(function (f) { return publicFrame(cfg, f, map[f.key], active); });
+  const mainRec = map[cfg.prop.key] || null;
   return out({
     ok: true,
     active: active,
     reason: active ? 'in_window' : (cfg.master ? (cfg.prop.on ? w.reason : 'prop_off') : 'master_off'),
-    prop: publicProp(cfg, rec, active),
+    prop: publicProp(cfg, mainRec, active),
+    frames: frames,
     serverNow: nowIso()
   }, 200, request);
 }
@@ -166,42 +235,99 @@ export async function onRequestPost(context) {
   const cfg = await readFestival(env);
   const w = windowState(cfg);
   const active = !!(cfg.master && w.active && cfg.prop.on);
-  const wkey = propStorageKey(cfg, p.u);
   const action = str(body && body.action, 16) || 'claim';
 
-  let rec = null;
-  try {
-    const raw = await kv.get(wkey);
-    rec = raw ? JSON.parse(raw) : null;
-  } catch (e) { rec = null; }
-
-  if (action === 'claim') {
-    if (!active) {
-      return out({ ok: false, error: 'not_in_window', hint: '不在活动有效期内，暂时不能领取', prop: publicProp(cfg, rec, false) }, 400, request);
-    }
+  async function grantOne(frame, wear) {
+    const wkey = propStorageKey(frame.key, p.u);
+    let raw = null;
+    try { raw = await kv.get(wkey); } catch (e) { raw = null; }
+    let rec = readRec(raw);
     if (!rec) {
-      const expMs = windowEndMs(cfg);
       rec = {
         uid: p.u,
-        key: cfg.prop.key,
-        name: cfg.prop.name,
+        key: frame.key,
+        name: frame.name,
+        style: frame.style,
         claimedAt: nowIso(),
-        expiresAt: new Date(expMs).toISOString(),
-        wear: !!cfg.prop.autoEquip
+        expiresAt: expiryIso(cfg, frame),
+        wear: !!wear
       };
       await kv.put(wkey, JSON.stringify(rec));
-    } else if (cfg.prop.autoEquip && !rec.wear) {
+    } else if (wear && !rec.wear) {
       rec.wear = true;
       await kv.put(wkey, JSON.stringify(rec));
     }
-    return out({ ok: true, active: true, claimed: true, prop: publicProp(cfg, rec, true) }, 200, request);
+    return rec;
+  }
+
+  async function snapshot(activeFlag) {
+    const map = await loadAll(kv, cfg, p.u);
+    const list = frameList(cfg);
+    const frames = list.map(function (f) { return publicFrame(cfg, f, map[f.key], activeFlag); });
+    return { frames: frames, prop: publicProp(cfg, map[cfg.prop.key] || null, activeFlag) };
+  }
+
+  if (action === 'claim') {
+    if (!active) {
+      const snap = await snapshot(false);
+      return out({ ok: false, error: 'not_in_window', hint: '不在活动有效期内，暂时不能领取', prop: snap.prop, frames: snap.frames }, 400, request);
+    }
+    const frame = findFrame(cfg, body && body.key);
+    if (!frame) return fail('未知头像框：' + str(body && body.key, 48), 400, request);
+    const fs = frameState(frame);
+    if (!fs.available) {
+      const snap = await snapshot(true);
+      return out({ ok: false, error: 'frame_off', hint: '该头像框当前不在可领时间内', prop: snap.prop, frames: snap.frames }, 400, request);
+    }
+    const isMain = frame.key === cfg.prop.key;
+    const rec = await grantOne(frame, isMain ? !!cfg.prop.autoEquip : false);
+    const snap = await snapshot(true);
+    return out({ ok: true, active: true, claimed: true, key: frame.key, prop: publicProp(cfg, rec, true), frames: snap.frames }, 200, request);
+  }
+
+  if (action === 'claimAll') {
+    if (!active) {
+      const snap = await snapshot(false);
+      return out({ ok: false, error: 'not_in_window', hint: '不在活动有效期内，暂时不能领取', prop: snap.prop, frames: snap.frames }, 400, request);
+    }
+    const list = frameList(cfg).filter(function (f) { return f.enabled !== false; });
+    for (let i = 0; i < list.length; i++) {
+      const isMain = list[i].key === cfg.prop.key;
+      await grantOne(list[i], isMain ? !!cfg.prop.autoEquip : false);
+    }
+    const snap = await snapshot(true);
+    return out({ ok: true, active: true, claimed: true, count: list.length, prop: snap.prop, frames: snap.frames }, 200, request);
   }
 
   if (action === 'wear' || action === 'takeoff') {
-    if (!rec) return out({ ok: false, error: 'not_owned', hint: '还没有领取该道具' }, 400, request);
+    const frame = findFrame(cfg, body && body.key);
+    if (!frame) return fail('未知头像框：' + str(body && body.key, 48), 400, request);
+    const wkey = propStorageKey(frame.key, p.u);
+    let raw = null;
+    try { raw = await kv.get(wkey); } catch (e) { raw = null; }
+    const rec = readRec(raw);
+    if (!rec) {
+      const snap = await snapshot(active);
+      return out({ ok: false, error: 'not_owned', hint: '还没有领取该头像框', prop: snap.prop, frames: snap.frames }, 400, request);
+    }
     rec.wear = action === 'wear';
     await kv.put(wkey, JSON.stringify(rec));
-    return out({ ok: true, active: active, prop: publicProp(cfg, rec, active) }, 200, request);
+    // 同一时间只戴一个：戴上新的自动取下其它
+    if (action === 'wear') {
+      const others = frameList(cfg).filter(function (f) { return f.key !== frame.key; });
+      for (let i = 0; i < others.length; i++) {
+        const ok2 = propStorageKey(others[i].key, p.u);
+        let raw2 = null;
+        try { raw2 = await kv.get(ok2); } catch (e) { raw2 = null; }
+        const r2 = readRec(raw2);
+        if (r2 && r2.wear) {
+          r2.wear = false;
+          await kv.put(ok2, JSON.stringify(r2));
+        }
+      }
+    }
+    const snap = await snapshot(active);
+    return out({ ok: true, active: active, key: frame.key, prop: publicProp(cfg, rec, active), frames: snap.frames }, 200, request);
   }
 
   return fail('未知操作：' + action, 400, request);

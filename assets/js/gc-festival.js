@@ -1,4 +1,5 @@
 /* ===== 节日主题总控 · /assets/js/gc-festival.js =====
+ * 2027 元旦沿用圣诞同一套总控开关与接口，只按 festival 字段切换皮肤（THEME: christmas | newyear）。
  * 一个后台开关牵动全部节日逻辑：
  *   ① 开场动画圣诞涂装飞机 + 雪花 + 彩带
  *   ② 开场结束后的「圣诞快乐」弹窗（可爱圣诞树动画 + 弹窗轮回）
@@ -16,16 +17,27 @@
   window.__gcFestivalLoaded = true;
 
   var CFG = null;
+  var THEME = 'christmas';   // christmas | newyear —— 同一套总控开关下的两套皮肤
   var LS_MUSIC = 'gc_xmas_music_on';
   var LS_POPUP_IDX = 'gc_xmas_popup_idx';
   var SS_POPUP = 'gc_xmas_popup_shown';
   var SS_BANNER = 'gc_xmas_banner_off';
+  var SS_BANNER_NY = 'gc_ny_banner_off';
   var TK = 'gc_acct_token';
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
   function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
+  /* 主题判定：festival 字段或横幅 tone 命中元旦即用元旦皮肤，其余沿用圣诞皮肤 */
+  function themeOf(cfg) {
+    var f = String((cfg && cfg.festival) || '').toLowerCase();
+    if (/newyear|new-year|new_year|yuandan/.test(f)) return 'newyear';
+    var b0 = cfg && cfg.banner && cfg.banner.items && cfg.banner.items[0];
+    if (b0 && String(b0.tone || '') === 'newyear') return 'newyear';
+    return 'christmas';
+  }
+
   function el(tag, cls, html) {
     var d = document.createElement(tag);
     if (cls) d.className = cls;
@@ -139,6 +151,47 @@
       '</svg>';
   }
 
+  /* 元旦限定机头年份牌 + 金色光点，无圣诞帽 / 雪花 / 松枝 / 礼物 */
+  function planeSVGNewYear(livery) {
+    var body = livery === 'green' ? '#1f8f63' : (livery === 'gold' ? '#d8a12f' : '#e2404f');
+    var wing = livery === 'green' ? '#177552' : (livery === 'gold' ? '#b3801c' : '#c02f3f');
+    return '' +
+      '<svg viewBox="0 0 250 118" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '  <defs>' +
+      '    <linearGradient id="gcnyBody" x1="0" y1="0" x2="0" y2="1">' +
+      '      <stop offset="0" stop-color="#fff6d8" stop-opacity=".7"/>' +
+      '      <stop offset=".28" stop-color="' + body + '"/>' +
+      '      <stop offset="1" stop-color="' + wing + '"/>' +
+      '    </linearGradient>' +
+      '  </defs>' +
+      // 金色拖尾光带（替代雪线）
+      '  <path class="gcx-tail" d="M2 80 C 26 74, 40 86, 58 80" fill="none" stroke="#ffd782" stroke-width="3" stroke-linecap="round" opacity=".9"/>' +
+      '  <path d="M62 54 L 42 16 L 66 14 L 84 50 Z" fill="' + wing + '"/>' +
+      '  <path d="M104 72 L 74 104 L 96 104 L 134 74 Z" fill="' + wing + '" opacity=".95"/>' +
+      '  <path d="M56 66 C 78 42, 154 34, 202 44 C 214 46.5, 218 54, 212 61 C 204 70, 152 79, 98 81 C 76 82, 60 76, 56 66 Z" fill="url(#gcnyBody)"/>' +
+      '  <path d="M64 60 C 96 46, 156 42, 202 50" fill="none" stroke="#fff6e2" stroke-width="3.4" opacity=".92" stroke-linecap="round"/>' +
+      '  <path d="M62 69 C 96 60, 158 56, 206 60" fill="none" stroke="#ffd782" stroke-width="1.6" opacity=".85" stroke-linecap="round"/>' +
+      '  <g fill="#0e2233" opacity=".55">' +
+      '    <circle cx="104" cy="60" r="2.1"/><circle cx="116" cy="58.6" r="2.1"/><circle cx="128" cy="57.4" r="2.1"/>' +
+      '    <circle cx="140" cy="56.4" r="2.1"/><circle cx="152" cy="55.6" r="2.1"/><circle cx="164" cy="55.2" r="2.1"/>' +
+      '  </g>' +
+      '  <path d="M196 47 C 205 47.5, 212 51, 214 56 L 200 57.5 C 196 55, 194 51, 196 47 Z" fill="#dcefff" opacity=".85"/>' +
+      // 机头年份牌 2027
+      '  <g class="gcny-yearplate">' +
+      '    <rect x="176" y="40" width="34" height="14" rx="7" fill="#8c1d18" stroke="#ffd782" stroke-width="1"/>' +
+      '    <text x="193" y="50.5" text-anchor="middle" font-size="8.6" font-family="ui-monospace,Menlo,monospace" fill="#ffe6a8" font-weight="700">2027</text>' +
+      '  </g>' +
+      // 机身金色光点（替代灯串）
+      '  <g fill="#ffe07a">' +
+      '    <circle class="gcx-blink" cx="92" cy="52" r="1.9" style="animation-delay:0s"/>' +
+      '    <circle class="gcx-blink" cx="112" cy="47" r="1.9" style="animation-delay:.2s"/>' +
+      '    <circle class="gcx-blink" cx="132" cy="44" r="1.9" style="animation-delay:.4s"/>' +
+      '    <circle class="gcx-blink" cx="152" cy="43" r="1.9" style="animation-delay:.6s"/>' +
+      '    <circle class="gcx-blink" cx="170" cy="44" r="1.9" style="animation-delay:.8s"/>' +
+      '  </g>' +
+      '</svg>';
+  }
+
   function paintIntro(cfg) {
     if (!cfg.intro.plane) return null;
     var host = document.getElementById('gcLogoIntro');
@@ -153,11 +206,12 @@
     var sky = el('div', 'gc-xmas-sky');
     var plane = el('div', 'gc-xmas-plane');
     plane.style.animationDuration = Math.max(1.8, (cfg.intro.durationMs || 4200) / 1000 * 0.82).toFixed(2) + 's';
-    plane.innerHTML = planeSVG(cfg.intro.livery);
+    plane.innerHTML = THEME === 'newyear' ? planeSVGNewYear(cfg.intro.livery) : planeSVG(cfg.intro.livery);
     sky.appendChild(plane);
     if (cfg.intro.caption) {
       var rb = el('div', 'gc-xmas-ribbon');
-      rb.innerHTML = '<span>❄</span><span>' + esc(cfg.intro.caption) + '</span><span>❄</span>';
+      var deco = THEME === 'newyear' ? '✦' : '❄';
+      rb.innerHTML = '<span>' + deco + '</span><span>' + esc(cfg.intro.caption) + '</span><span>' + deco + '</span>';
       sky.appendChild(rb);
     }
     host.appendChild(sky);
@@ -316,7 +370,7 @@
     if (musicBtn) return;
     musicBtn = el('button', 'gc-xmas-music');
     musicBtn.type = 'button';
-    musicBtn.innerHTML = '<span class="gcx-eq"><i></i><i></i><i></i></span><span class="gcx-label">' + esc(cfg.music.title || '圣诞音乐') + '</span>';
+    musicBtn.innerHTML = '<span class="gcx-eq"><i></i><i></i><i></i></span><span class="gcx-label">' + esc(cfg.music.title || (THEME === 'newyear' ? '元旦音乐' : '圣诞音乐')) + '</span>';
     musicBtn.setAttribute('aria-label', '开关背景音乐');
     document.body.appendChild(musicBtn);
     musicBtn.addEventListener('click', function () {
@@ -334,7 +388,7 @@
     if (!musicBtn) return;
     musicBtn.classList.toggle('playing', !!on);
     var label = musicBtn.querySelector('.gcx-label');
-    if (label) label.textContent = (on ? '' : '') + (CFG && CFG.music && CFG.music.title ? CFG.music.title : '圣诞音乐');
+    if (label) label.textContent = (CFG && CFG.music && CFG.music.title) ? CFG.music.title : (THEME === 'newyear' ? '元旦音乐' : '圣诞音乐');
   }
   function turnMusicOn(cfg) {
     var useUrl = cfg.music.source === 'url' && cfg.music.url;
@@ -415,40 +469,48 @@
 
     var item = pickPopupItem(cfg);
     var mask = el('div', 'gc-xmas-mask');
-    var card = el('div', 'gc-xmas-card');
+    var card = el('div', 'gc-xmas-card' + (THEME === 'newyear' ? ' gc-ny-card' : ''));
     card.setAttribute('role', 'dialog');
-    card.setAttribute('aria-label', item.title || '圣诞快乐');
+    card.setAttribute('aria-label', item.title || (THEME === 'newyear' ? '元旦快乐' : '圣诞快乐'));
 
     var html = '';
-    if (item.badge) html += '<div class="gc-xmas-badge">' + esc(item.badge) + '</div>';
-    html += '<h2 class="gc-xmas-title">' + esc(item.title || '圣诞快乐') + '</h2>';
-    if (item.sub) html += '<p class="gc-xmas-sub">' + esc(item.sub) + '</p>';
+    if (THEME === 'newyear') {
+      // 元旦：顶部年份牌 → 中部烟花绽放 → 主文案 → 副文案（无圣诞树 / 花环 / 雪花）
+      html += '<div class="gc-ny-year">' + esc(item.badge || cfg.popup.yearBadge || 'HAPPY NEW YEAR 2027') + '</div>';
+      if (cfg.popup.fireworks !== false) html += fireworksHTML();
+      html += '<h2 class="gc-ny-title">' + esc(item.title || cfg.popup.title || '元旦快乐') + '</h2>';
+      if (item.sub) html += '<p class="gc-ny-sub">' + esc(item.sub) + '</p>';
+    } else {
+      if (item.badge) html += '<div class="gc-xmas-badge">' + esc(item.badge) + '</div>';
+      html += '<h2 class="gc-xmas-title">' + esc(item.title || '圣诞快乐') + '</h2>';
+      if (item.sub) html += '<p class="gc-xmas-sub">' + esc(item.sub) + '</p>';
 
-    if (cfg.popup.tree) {
-      html += '' +
-        '<div class="gc-xmas-tree" aria-hidden="true">' +
-        '  <svg class="gcx-star" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.6l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 16.9 5.9 20.2l1.4-6.8L2.2 8.7l6.9-.8z"/></svg>' +
-        '  <div class="gcx-tree-body">' +
-        '    <div class="gcx-tier t3"></div>' +
-        '    <div class="gcx-tier t2"></div>' +
-        '    <div class="gcx-tier t1"></div>' +
-        '  </div>' +
-        '  <div class="gcx-trunk"></div>' +
-        '  <div class="gcx-ground"></div>' +
-        '  <div class="gcx-orn" style="left:52px;top:86px;background:#ff8f9c;box-shadow:0 0 8px #ff8f9c"></div>' +
-        '  <div class="gcx-orn" style="right:54px;top:96px;background:#9fe6ff;box-shadow:0 0 8px #9fe6ff;animation-delay:.3s"></div>' +
-        '  <div class="gcx-orn" style="left:50%;top:64px;background:#ffe07a;box-shadow:0 0 8px #ffe07a;animation-delay:.6s"></div>' +
-        '  <div class="gcx-orn" style="left:64px;bottom:44px;background:#b5f0a8;box-shadow:0 0 8px #b5f0a8;animation-delay:.9s"></div>' +
-        '  <div class="gcx-gift g1"></div>' +
-        '  <div class="gcx-gift g2"></div>' +
-        '</div>';
+      if (cfg.popup.tree) {
+        html += '' +
+          '<div class="gc-xmas-tree" aria-hidden="true">' +
+          '  <svg class="gcx-star" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.6l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 16.9 5.9 20.2l1.4-6.8L2.2 8.7l6.9-.8z"/></svg>' +
+          '  <div class="gcx-tree-body">' +
+          '    <div class="gcx-tier t3"></div>' +
+          '    <div class="gcx-tier t2"></div>' +
+          '    <div class="gcx-tier t1"></div>' +
+          '  </div>' +
+          '  <div class="gcx-trunk"></div>' +
+          '  <div class="gcx-ground"></div>' +
+          '  <div class="gcx-orn" style="left:52px;top:86px;background:#ff8f9c;box-shadow:0 0 8px #ff8f9c"></div>' +
+          '  <div class="gcx-orn" style="right:54px;top:96px;background:#9fe6ff;box-shadow:0 0 8px #9fe6ff;animation-delay:.3s"></div>' +
+          '  <div class="gcx-orn" style="left:50%;top:64px;background:#ffe07a;box-shadow:0 0 8px #ffe07a;animation-delay:.6s"></div>' +
+          '  <div class="gcx-orn" style="left:64px;bottom:44px;background:#b5f0a8;box-shadow:0 0 8px #b5f0a8;animation-delay:.9s"></div>' +
+          '  <div class="gcx-gift g1"></div>' +
+          '  <div class="gcx-gift g2"></div>' +
+          '</div>';
+      }
     }
 
     html += '<div class="gc-xmas-actions">';
-    html += '<button class="gc-xmas-btn primary" data-act="main">' + esc(item.ctaText || '圣诞快乐') + '</button>';
-    html += '<button class="gc-xmas-btn ghost" data-act="later">先随便逛逛</button>';
+    html += '<button class="gc-xmas-btn primary" data-act="main">' + esc(item.ctaText || (THEME === 'newyear' ? '去收藏馆看看' : '圣诞快乐')) + '</button>';
+    html += '<button class="gc-xmas-btn ghost" data-act="later">' + (THEME === 'newyear' ? '先随便逛逛' : '先随便逛逛') + '</button>';
     html += '</div>';
-    html += '<div class="gc-xmas-foot">民航客机收藏馆 · 节日限定</div>';
+    html += '<div class="gc-xmas-foot">民航客机收藏馆 · ' + (THEME === 'newyear' ? '元旦限定' : '节日限定') + '</div>';
     card.innerHTML = html;
 
     var closeBtn = el('button', 'gc-xmas-close', '✕');
@@ -458,13 +520,13 @@
 
     mask.appendChild(card);
     document.body.appendChild(mask);
-    if (cfg.intro.snow) snowOn(20);
+    if (THEME !== 'newyear' && cfg.intro.snow) snowOn(20);
 
     function close() {
       mask.classList.add('gc-xmas-out');
       setTimeout(function () { if (mask.parentNode) mask.parentNode.removeChild(mask); }, 320);
       document.removeEventListener('keydown', onKey);
-      snowOff(600);
+      if (THEME !== 'newyear') snowOff(600);
     }
     function onKey(e) { if (e.key === 'Escape') close(); }
     document.addEventListener('keydown', onKey);
@@ -505,8 +567,20 @@
   }
 
   /* 把头像包成紧贴头像尺寸的容器，头像框/花环才能精准套在头像上 */
+  /* 头像统一正圆裁切：object-fit:cover + border-radius:50%，清掉内层描边（外圈由头像框自己画一圈） */
+  function roundAvatar(img) {
+    if (!img || !img.style) return;
+    img.style.borderRadius = '50%';
+    img.style.objectFit = 'cover';
+    img.style.objectPosition = 'center';
+    img.style.border = '0';
+    img.style.boxShadow = 'none';
+    img.style.background = 'transparent';
+  }
+
   function avatarHost(img) {
     if (!img || !img.parentNode) return null;
+    roundAvatar(img);
     var par = img.parentNode;
     var wrap = img.__gcAvaWrap;
     if (wrap && wrap.parentNode === par) return wrap;
@@ -526,24 +600,31 @@
     var img = document.getElementById('gcPfAvatar');
     var host = avatarHost(img);
     if (!host) return false;
-    if (host.querySelector('.' + FRAME_CLS)) { host.classList.add('gc-xmas-frame-host'); return true; }
+    var isNY = (propState.style === 'fireworks' || propState.style === 'newyear');
+    if (host.querySelector('.' + FRAME_CLS) || host.querySelector('.gc-ny-frame') || host.querySelector('.gc-xmas-ring')) {
+      host.classList.add('gc-xmas-frame-host');
+      return true;
+    }
     try {
       var cs = window.getComputedStyle(host);
       if (cs.position === 'static') host.style.position = 'relative';
     } catch (e) {}
     host.classList.add('gc-xmas-frame-host');
-    var f = el('span', FRAME_CLS);
+    // 圣诞框的环由 paintRing() 单独画（画两套会变成「圈中圈」），这里只负责元旦烟花框
+    if (!isNY) return true;
+    var f = el('span', 'gc-ny-frame');
+    // 元旦烟花框：只一圈外环 + 环上炸点 + 年份牌，头像内部不放任何装饰
     f.innerHTML =
-      '<span class="gcf-halo"></span>' +
-      '<span class="gcf-cap"></span>' +
-      '<span class="gcf-snow s1"></span><span class="gcf-snow s2"></span><span class="gcf-snow s3"></span>' +
-      '<span class="gcf-star st1">✦</span><span class="gcf-star st2">✦</span>';
+      '<span class="gcnf-ring"></span>' +
+      '<span class="gcnf-dot d1"></span><span class="gcnf-dot d2"></span>' +
+      '<span class="gcnf-dot d3"></span><span class="gcnf-dot d4"></span>' +
+      '<span class="gcnf-plate">' + esc(yearOf(CFG && CFG.popup)) + '</span>';
     host.appendChild(f);
     return true;
   }
 
   function clearFrame() {
-    var fs = document.querySelectorAll('.' + FRAME_CLS);
+    var fs = document.querySelectorAll('.' + FRAME_CLS + ', .gc-ny-frame');
     for (var i = 0; i < fs.length; i++) {
       if (fs[i].parentNode) fs[i].parentNode.removeChild(fs[i]);
     }
@@ -555,29 +636,30 @@
     var card = el('div', 'gc-xmas-card gc-gift-card');
     var av = avatarSrcNow();
     card.innerHTML =
-      '<div class="gcg-badge">MERRY CHRISTMAS</div>' +
+      '<div class="gcg-badge">' + (THEME === 'newyear' ? 'HAPPY NEW YEAR 2027' : 'MERRY CHRISTMAS') + '</div>' +
       '<div class="gcg-stage">' +
         '<span class="gcg-ring-a"></span><span class="gcg-ring-b"></span>' +
-        (av ? '<img class="gcg-ava" src="' + esc(av) + '" alt="我的头像">' : '<span class="gcg-ava gcg-ava-ph">🎅</span>') +
-        '<span class="gcg-frame-demo"><span class="gcf-halo"></span><span class="gcf-cap"></span>' +
-          '<span class="gcf-star st1">✦</span><span class="gcf-star st2">✦</span></span>' +
-        '<span class="gcg-flake f1">❄</span><span class="gcg-flake f2">❄</span><span class="gcg-flake f3">❄</span>' +
+        (av ? '<img class="gcg-ava" src="' + esc(av) + '" alt="我的头像">' : '<span class="gcg-ava gcg-ava-ph">' + (THEME === 'newyear' ? '✦' : '🎅') + '</span>') +
+        (THEME === 'newyear'
+          ? '<span class="gcg-frame-demo"><span class="gcnf-ring"></span><span class="gcnf-dot d1"></span><span class="gcnf-dot d2"></span><span class="gcnf-dot d3"></span><span class="gcnf-dot d4"></span></span>'
+          : '<span class="gcg-frame-demo"><span class="gcf-halo"></span><span class="gcf-star st1">✦</span><span class="gcf-star st2">✦</span></span>') +
+        '<span class="gcg-flake f1">✦</span><span class="gcg-flake f2">✦</span><span class="gcg-flake f3">✦</span>' +
         '<span class="gcg-flake f4">✦</span>' +
       '</div>' +
       '<h3 class="gcg-title">领取成功，你已获得</h3>' +
-      '<p class="gcg-sub">圣诞限定头像框「' + esc(name || '圣诞花环') + '」<br>已经戴在你的头像上啦</p>' +
+      '<p class="gcg-sub">' + (THEME === 'newyear' ? '元旦限定头像框' : '圣诞限定头像框') + '「' + esc(name || (THEME === 'newyear' ? '元旦烟花' : '圣诞花环')) + '」<br>已经戴在你的头像上啦</p>' +
       '<div class="gc-xmas-actions">' +
         '<button type="button" class="gc-xmas-btn primary" data-act="go">看看我的头像</button>' +
         '<button type="button" class="gc-xmas-btn ghost" data-act="later">继续逛逛</button>' +
       '</div>';
     mask.appendChild(card);
     document.body.appendChild(mask);
-    if (typeof snowOn === 'function') snowOn(18);
+    if (THEME !== 'newyear' && typeof snowOn === 'function') snowOn(18);
 
     function close() {
       mask.classList.add('gc-xmas-out');
       setTimeout(function () { if (mask.parentNode) mask.parentNode.removeChild(mask); }, 300);
-      if (typeof snowOff === 'function') snowOff(500);
+      if (THEME !== 'newyear' && typeof snowOff === 'function') snowOff(500);
       if (typeof after === 'function') after();
     }
     card.querySelector('[data-act="later"]').addEventListener('click', close);
@@ -611,14 +693,14 @@
     var mask = el('div', 'gc-xmas-mask gc-gift-mask');
     var card = el('div', 'gc-xmas-card gc-gift-card');
     card.innerHTML =
-      '<div class="gcg-badge">CHRISTMAS GIFT</div>' +
+      '<div class="gcg-badge">' + (THEME === 'newyear' ? 'NEW YEAR GIFT' : 'CHRISTMAS GIFT') + '</div>' +
       '<div class="gcg-stage gcg-stage-lock">' +
         '<span class="gcg-ring-a"></span>' +
-        '<span class="gcg-ava gcg-ava-ph">🎄</span>' +
+        '<span class="gcg-ava gcg-ava-ph">' + (THEME === 'newyear' ? '✦' : '🎄') + '</span>' +
         '<span class="gcg-lock">🔒</span>' +
       '</div>' +
       '<h3 class="gcg-title">登录后即可领取</h3>' +
-      '<p class="gcg-sub">圣诞限定头像框「' + esc(propState.name || '圣诞花环') + '」<br>登录成功会自动发到你的头像上，不用再点一次</p>' +
+      '<p class="gcg-sub">' + (THEME === 'newyear' ? '元旦限定头像框' : '圣诞限定头像框') + '「' + esc(propState.name || (THEME === 'newyear' ? '元旦烟花' : '圣诞花环')) + '」<br>登录成功会自动发到你的头像上，不用再点一次</p>' +
       '<div class="gc-xmas-actions">' +
         '<button type="button" class="gc-xmas-btn primary" data-act="login">去登录领取</button>' +
         '<button type="button" class="gc-xmas-btn ghost" data-act="later">先逛逛</button>' +
@@ -654,9 +736,9 @@
       if (!acctBtn || !acctBtn.parentNode) return;
       host = acctBtn.parentNode;
       if (host.querySelector('.gc-xmas-gift-entry')) return;
-      var b2 = el('button', 'gc-xmas-gift-entry is-dock', '领取圣诞框');
+      var b2 = el('button', 'gc-xmas-gift-entry is-dock', THEME === 'newyear' ? '领取元旦框' : '领取圣诞框');
       b2.type = 'button';
-      b2.title = '登录即可领取圣诞限定头像框';
+      b2.title = '登录即可领取' + (THEME === 'newyear' ? '元旦' : '圣诞') + '限定头像框';
       b2.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
@@ -673,7 +755,7 @@
     } catch (e) {}
     var b = el('button', 'gc-xmas-gift-entry', '领取');
     b.type = 'button';
-    b.title = '登录即可领取圣诞限定头像框';
+    b.title = '登录即可领取' + (THEME === 'newyear' ? '元旦' : '圣诞') + '限定头像框';
     b.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -684,7 +766,7 @@
   }
 
   /* ---------- 头像圣诞花环道具 ---------- */
-  var propState = { active: false, owned: false, wear: false, name: '', style: 'wreath' };
+  var propState = { active: false, owned: false, wear: false, name: '', style: 'wreath', frames: [] };
   var propChip = null, propKeepTimer = null;
 
   function paintRing() {
@@ -698,10 +780,7 @@
     } catch (e) {}
     host.classList.add('gc-xmas-ring-host');
     var ring = el('span', 'gc-xmas-ring');
-    var b1 = el('span', 'gcx-bell b1', '★');
-    var b2 = el('span', 'gcx-bell b2', '✦');
-    var b3 = el('span', 'gcx-bell b3', '✦');
-    ring.appendChild(b1); ring.appendChild(b2); ring.appendChild(b3);
+    // 只保留外圈一圈：不再往环内侧挂铃铛等挂饰
     host.appendChild(ring);
     return true;
   }
@@ -720,7 +799,7 @@
     propChip.type = 'button';
     propChip.style.position = 'static';
     propChip.style.marginTop = '6px';
-    propChip.title = '圣诞限定头像道具';
+    propChip.title = (THEME === 'newyear' ? '元旦限定头像框' : '圣诞限定头像道具');
     propChip.addEventListener('click', function () {
       var next = !propState.wear;
       propApi({ action: next ? 'wear' : 'takeoff' }, function (res) {
@@ -740,12 +819,20 @@
   }
   function paintChipLabel() {
     if (!propChip) return;
-    propChip.innerHTML = '<span>🎄</span><span>' + esc(propState.name || '圣诞花环') + (propState.wear ? ' · 佩戴中' : ' · 已取下') + '</span>';
+    var ic = (propState.style === 'fireworks' || propState.style === 'newyear') ? '✦' : '🎄';
+    propChip.innerHTML = '<span>' + ic + '</span><span>' + esc(propState.name || '节日头像框') + (propState.wear ? ' · 佩戴中' : ' · 已取下') + '</span>';
   }
   function applyWear() {
-    if (propState.owned && propState.wear) { paintFrame(); paintRing(); }
-    else { clearFrame(); clearRing(); }
+    var isNY = (propState.style === 'fireworks' || propState.style === 'newyear');
+    if (propState.owned && propState.wear) {
+      paintFrame();
+      if (isNY) clearRing(); else paintRing();
+    } else {
+      clearFrame();
+      clearRing();
+    }
     paintChipLabel();
+    renderCollect();
   }
 
   function propApi(body, cb) {
@@ -773,6 +860,8 @@
       propState.style = (res.prop && res.prop.style) || cfg.prop.style;
       propState.owned = !!(res.prop && res.prop.owned);
       propState.wear = !!(res.prop && (res.prop.wear === true || res.prop.wearing === true));
+      propState.frames = Array.isArray(res.frames) ? res.frames : [];
+      renderCollect(cfg);
 
       if (!propState.active) {
         // 活动关闭或过期：收掉花环，避免残留
@@ -802,7 +891,8 @@
       var tries = 0;
       propKeepTimer = setInterval(function () {
         tries++;
-        if (propState.owned && propState.wear) paintRing();
+        var isNY2 = (propState.style === 'fireworks' || propState.style === 'newyear');
+        if (propState.owned && propState.wear && !isNY2) paintRing();
         if (propState.owned) paintChip();
         if (tries > 40) clearInterval(propKeepTimer);
       }, 1500);
@@ -845,29 +935,280 @@
     });
   }
 
+  /* ---------- 元旦可视化小组件 ---------- */
+  function sparksHTML(count) {
+    var h = '';
+    for (var i = 0; i < (count || 10); i++) h += '<i style="--i:' + i + '"></i>';
+    return h;
+  }
+  function yearOf(src) {
+    var t = '';
+    if (src && src.title) t = String(src.title);
+    if (src && src.yearBadge) t += ' ' + String(src.yearBadge);
+    var m = t.match(/20\d{2}/);
+    if (m) return m[0];
+    if (src && src.year) return String(src.year);
+    return '2027';
+  }
+  /* 弹窗中部烟花绽放动画 */
+  function fireworksHTML() {
+    return '<div class="gc-ny-fw" aria-hidden="true">' +
+      '<span class="gcnf-burst b1">' + sparksHTML(10) + '</span>' +
+      '<span class="gcnf-burst b2">' + sparksHTML(10) + '</span>' +
+      '<span class="gcnf-burst b3">' + sparksHTML(8) + '</span>' +
+      '<span class="gcnf-core"></span>' +
+      '</div>';
+  }
+  /* 元旦横幅：红金渐变底 +「元旦快乐」大字 + 年份牌 + 烟花点缀（无圣诞树/花环/雪花） */
+  function newYearBannerHTML(it) {
+    var y = yearOf(it) === '2027' ? yearOf(CFG && CFG.popup) : yearOf(it);
+    return '<span class="gcnb-fw" aria-hidden="true">' +
+        '<span class="gcnb-burst"></span><span class="gcnb-burst d2"></span><span class="gcnb-burst d3"></span>' +
+      '</span>' +
+      '<span class="gcnb-main">' +
+        '<span class="gcnb-greet">元旦快乐</span>' +
+        '<span class="gcnb-year">' + esc(y) + '</span>' +
+      '</span>' +
+      (it.sub ? '<span class="gcnb-sub">' + esc(it.sub) + '</span>' : '') +
+      (it.href ? '<a class="gcnb-link" href="' + esc(it.href) + '">查看</a>' : '');
+  }
+
   /* ---------- 顶部节日横幅 ---------- */
   function paintBanner(cfg) {
     if (!cfg.banner || !cfg.banner.on) return;
-    if (ssGet(SS_BANNER) === '1') return;
+    var isNY = THEME === 'newyear';
+    if (ssGet(isNY ? SS_BANNER_NY : SS_BANNER) === '1') return;
     var list = (cfg.banner.items || []).filter(function (x) { return x && x.enabled; });
     if (!list.length) return;
     var it = list[0];
-    if (document.querySelector('.gc-xmas-banner')) return;
-    var bar = el('div', 'gc-xmas-banner');
-    var inner = '<span class="gcx-bn-ic">🎄</span><span class="gcx-bn-t">' + esc(it.title) + '</span>';
-    if (it.sub) inner += '<span class="gcx-bn-s">' + esc(it.sub) + '</span>';
-    if (it.href) inner += '<a href="' + esc(it.href) + '">查看</a>';
+    if (document.querySelector(isNY ? '.gc-ny-banner' : '.gc-xmas-banner')) return;
+
+    var bar = el('div', isNY ? 'gc-ny-banner' : 'gc-xmas-banner');
+    var inner;
+    if (isNY) {
+      inner = newYearBannerHTML(it);
+    } else {
+      inner = '<span class="gcx-bn-ic">🎄</span><span class="gcx-bn-t">' + esc(it.title) + '</span>';
+      if (it.sub) inner += '<span class="gcx-bn-s">' + esc(it.sub) + '</span>';
+      if (it.href) inner += '<a href="' + esc(it.href) + '">查看</a>';
+    }
     bar.innerHTML = inner;
-    var x = el('button', 'gcx-bn-x', '✕');
+    var x = el('button', isNY ? 'gcnb-x' : 'gcx-bn-x', '✕');
     x.type = 'button';
     x.setAttribute('aria-label', '关闭横幅');
     x.addEventListener('click', function () {
-      ssSet(SS_BANNER, '1');
+      ssSet(isNY ? SS_BANNER_NY : SS_BANNER, '1');
       bar.style.display = 'none';
     });
     bar.appendChild(x);
     var host = document.querySelector('.app-container') || document.body;
     host.insertBefore(bar, host.firstChild);
+  }
+
+  /* ---------- 我的页 · 头像框收藏栏 ----------
+   * 需求口径：我的页可见收藏栏并标注节日与有效期；右上角「全部领取」一次拿全，
+   * 领取时逐个点亮 + 弹跳动画；已拥有可随时换上换下且不会被收回；未登录点击提示先登录。 */
+  var collectEl = null;
+  var COLLECT_TIP = '节日期间登录，头像框会自动送到你的收藏里；这里会显示每个框对应的节日与有效期。' +
+    '想一次拿全？点右上角「全部领取」，当前开放的头像框会一次性归你所有，领取过程有逐个点亮的动画。' +
+    '已经拥有的框可以随时换上或换下，换下的框不会被收回。未登录时点击头像框会提示先登录，登录后即可领取并自动佩戴。';
+
+  function frameListForUI(cfg) {
+    var live = propState.frames || [];
+    if (live.length) return live;
+    var src = (cfg && cfg.prop && cfg.prop.frames) || [];
+    return src.map(function (f) {
+      return {
+        key: f.key,
+        name: f.name,
+        style: f.style,
+        festival: f.festival || '',
+        desc: f.desc || '',
+        period: (f.startDate && f.endDate) ? (f.startDate + ' ~ ' + f.endDate) : '',
+        available: f.enabled !== false,
+        owned: false,
+        wear: false
+      };
+    });
+  }
+
+  function frameStyleClass(style) {
+    var st = String(style || '');
+    if (st === 'fireworks' || st === 'newyear') return 'is-newyear';
+    if (st === 'wreath') return 'is-wreath';
+    if (st === 'santa') return 'is-santa';
+    return 'is-star';
+  }
+
+  function collectItemHTML(f, av) {
+    var state = f.wear ? '佩戴中 · 点击取下' : (f.owned ? '已拥有 · 点击佩戴' : '未拥有 · 点击领取');
+    var cls = 'gcnc-item ' + frameStyleClass(f.style) + (f.owned ? ' owned' : '') + (f.wear ? ' worn' : '');
+    return '<button type="button" class="' + cls + '" data-key="' + esc(f.key) + '">' +
+      '<span class="gcnc-ava">' +
+        (av ? '<img src="' + esc(av) + '" alt="">' : '<span class="gcnc-ava-ph">✦</span>') +
+        '<span class="gcnc-ring"></span>' +
+      '</span>' +
+      '<span class="gcnc-name">' + esc(f.name) + '</span>' +
+      '<span class="gcnc-meta">' + esc([f.festival, f.period].filter(Boolean).join(' · ') || '节日限定') + '</span>' +
+      '<span class="gcnc-state">' + state + '</span>' +
+      '</button>';
+  }
+
+  function renderCollect(cfg) {
+    if (!collectEl) return;
+    cfg = cfg || CFG;
+    var list = frameListForUI(cfg);
+    var av = avatarSrcNow();
+    var owned = 0;
+    list.forEach(function (f) { if (f.owned) owned++; });
+    var html = '<div class="gcnc-head">' +
+      '<span class="gcnc-title">头像框收藏<span class="gcnc-count">' + owned + '/' + list.length + '</span></span>' +
+      '<button type="button" class="gcnc-all" data-act="all">全部领取</button>' +
+      '</div><div class="gcnc-list">';
+    list.forEach(function (f) { html += collectItemHTML(f, av); });
+    html += '</div><p class="gcnc-tip">' + esc(COLLECT_TIP) + '</p>';
+    collectEl.innerHTML = html;
+  }
+
+  function openLoginForFrame() {
+    if (window.gcAccount && typeof window.gcAccount.open === 'function') {
+      try { window.gcAccount.open(); return; } catch (e) {}
+    }
+    var btn = document.querySelector('[data-gc-login], .gc-login-entry, #gcLoginBtn');
+    if (btn && btn.click) { btn.click(); return; }
+    toast('请先在页面右上角登录，登录后即可领取头像框');
+  }
+
+  function applyFrames(frames) {
+    if (!Array.isArray(frames) || !frames.length) return;
+    propState.frames = frames;
+    var main = null;
+    frames.forEach(function (f) { if (f.wear) main = f; });
+    if (main) {
+      propState.owned = true;
+      propState.wear = true;
+      propState.name = main.name || propState.name;
+      propState.style = main.style || propState.style;
+    }
+  }
+
+  /* 逐个点亮：每次间隔 240ms，点亮时给卡片加 .lit 触发弹跳 */
+  function lightUpSequentially(done) {
+    if (!collectEl) { if (done) done(); return; }
+    var items = collectEl.querySelectorAll('.gcnc-item');
+    var i = 0;
+    (function step() {
+      if (i >= items.length) { if (done) done(); return; }
+      var it = items[i];
+      it.classList.add('lit');
+      setTimeout(function () { it.classList.remove('lit'); }, 640);
+      i++;
+      setTimeout(step, 240);
+    })();
+  }
+
+  function claimAllFrames() {
+    if (!lsGet(TK)) { toast('请先登录后再领取头像框'); openLoginForFrame(); return; }
+    var btn = collectEl ? collectEl.querySelector('.gcnc-all') : null;
+    if (btn) { btn.disabled = true; btn.textContent = '领取中…'; }
+    propApi({ action: 'claimAll' }, function (res) {
+      if (btn) { btn.disabled = false; btn.textContent = '全部领取'; }
+      if (!res || !res.ok) {
+        toast((res && (res.hint || res.error)) || '领取失败，请稍后再试');
+        return;
+      }
+      applyFrames(res.frames);
+      renderCollect();
+      lightUpSequentially(function () {
+        applyWear();
+        paintChip();
+        renderCollect();
+        toast('已获得全部 ' + ((res.frames || []).length) + ' 个头像框');
+      });
+    });
+  }
+
+  function onCollectClick(e) {
+    var allBtn = e.target.closest ? e.target.closest('[data-act="all"]') : null;
+    if (allBtn) { claimAllFrames(); return; }
+    var item = e.target.closest ? e.target.closest('.gcnc-item') : null;
+    if (!item) return;
+    var key = item.getAttribute('data-key');
+    if (!key) return;
+    if (!lsGet(TK)) { toast('请先登录后再领取头像框'); openLoginForFrame(); return; }
+    var list = frameListForUI(CFG);
+    var f = null;
+    list.forEach(function (x) { if (x.key === key) f = x; });
+    if (!f) return;
+    if (!f.owned) {
+      if (f.available === false) {
+        toast('这个框已过单独领取期，点右上角「全部领取」可以一次性补领');
+        return;
+      }
+      propApi({ action: 'claim', key: key }, function (res) {
+        if (!res || !res.ok) { toast((res && (res.hint || res.error)) || '暂时无法领取'); return; }
+        applyFrames(res.frames);
+        renderCollect();
+        var el2 = collectEl ? collectEl.querySelector('.gcnc-item[data-key="' + key + '"]') : null;
+        if (el2) {
+          el2.classList.add('lit');
+          setTimeout(function () { el2.classList.remove('lit'); }, 640);
+        }
+        toast('已领取「' + f.name + '」');
+      });
+      return;
+    }
+    var next = !f.wear;
+    propApi({ action: next ? 'wear' : 'takeoff', key: key }, function (res) {
+      if (!res || !res.ok) { toast((res && (res.hint || res.error)) || '操作失败，请稍后再试'); return; }
+      applyFrames(res.frames);
+      if (next) { propState.name = f.name; propState.style = f.style; }
+      applyWear();
+      paintChip();
+      renderCollect();
+      toast(next ? '已佩戴「' + f.name + '」' : '已取下「' + f.name + '」');
+    });
+  }
+
+  var collectKeep = null;
+  function keepCollect(cfg) {
+    if (collectKeep) clearInterval(collectKeep);
+    var tries = 0;
+    collectKeep = setInterval(function () {
+      tries++;
+      if (tries > 60) { clearInterval(collectKeep); collectKeep = null; return; }
+      if (!collectEl) return;
+      var host = document.getElementById('gcAcctProfile');
+      if (!host) return;
+      if (document.contains(collectEl)) return;
+      var head = host.querySelector('.gc-pf-head');
+      if (head && head.parentNode) head.parentNode.insertBefore(collectEl, head.nextSibling);
+      else host.insertBefore(collectEl, host.firstChild);
+      renderCollect(cfg);
+    }, 2000);
+  }
+
+  function paintCollection(cfg) {
+    if (!cfg || !cfg.prop || !cfg.prop.on) return;
+    var host = document.getElementById('gcAcctProfile');
+    if (!host) {
+      var tries = 0;
+      var t = setInterval(function () {
+        tries++;
+        var h = document.getElementById('gcAcctProfile');
+        if (h) { clearInterval(t); paintCollection(cfg); }
+        else if (tries > 120) { clearInterval(t); }
+      }, 500);
+      return;
+    }
+    if (collectEl && collectEl.parentNode) { renderCollect(cfg); return; }
+    collectEl = el('div', 'gc-ny-collect');
+    collectEl.addEventListener('click', onCollectClick);
+    var head = host.querySelector('.gc-pf-head');
+    if (head && head.parentNode) head.parentNode.insertBefore(collectEl, head.nextSibling);
+    else host.insertBefore(collectEl, host.firstChild);
+    renderCollect(cfg);
+    keepCollect(cfg);
   }
 
   /* ---------- 首屏「换一批」 ---------- */
@@ -946,6 +1287,11 @@
       if (!cfg) return;
       if (cfg.master === false) return; // 双保险：总开关关闭时一律不动
       CFG = cfg;
+      THEME = themeOf(cfg);
+      try {
+        document.documentElement.setAttribute('data-gc-festival', THEME);
+        if (document.body) document.body.setAttribute('data-gc-festival', THEME);
+      } catch (e) {}
 
       // ① 首屏机型池：尽早注入，并在轮播已初始化时重渲染
       if (cfg.hero && cfg.hero.on && cfg.hero.ids && cfg.hero.ids.length) {
@@ -971,8 +1317,11 @@
       paintBanner(cfg);
       paintShuffle(cfg);
 
-      // ⑤ 头像道具
-      if (cfg.prop && cfg.prop.on) loadProp(cfg);
+      // ⑤ 头像道具 + 我的页头像框收藏栏
+      if (cfg.prop && cfg.prop.on) {
+        loadProp(cfg);
+        paintCollection(cfg);
+      }
 
       // ⑥ 开场结束 → 弹窗
       if (cfg.popup && cfg.popup.on) afterIntro(cfg);
@@ -996,8 +1345,11 @@
 
   // 供其它脚本（如个人中心重绘）调用
   window.gcFestival = {
-    refreshProp: function () { if (CFG && CFG.prop) loadProp(CFG); },
+    refreshProp: function () { if (CFG && CFG.prop) { loadProp(CFG); renderCollect(CFG); } },
     claimProp: claimPropAndShow,
+    claimAll: claimAllFrames,
+    refreshCollection: function () { if (CFG) paintCollection(CFG); },
+    theme: function () { return THEME; },
     toast: toast
   };
 })();

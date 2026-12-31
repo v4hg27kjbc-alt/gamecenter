@@ -17,55 +17,87 @@
 import { isAdmin, json, fail, preflight, readBody, str, nowIso } from './_lib/admutils.js';
 import { AIRCRAFT_LIST } from './_lib/data/aircraft-index.js';
 
-const KV_KEY = 'site:festival:v1';
+/* v2：2027 元旦主题。v1 存的是圣诞配置，升级键名后旧数据自动失效并回退内置默认 */
+const KV_KEY = 'site:festival:v2';
 
 /** 内置默认：圣诞节 2026-12-25 ~ 12-27，默认上线即生效，后台可随时一键关闭 */
 export const DEFAULT_CONFIG = {
-  master: true,   // 2026 圣诞活动：上线即生效，后台可随时一键关闭
-  festival: 'christmas',
-  label: '圣诞主题',
-  startDate: '2026-12-25',
-  endDate: '2026-12-27',
-  annually: true,
+  master: true,   // 2027 元旦活动：上线即生效，后台可随时一键关闭
+  festival: 'newyear',
+  label: '元旦主题',
+  startDate: '2026-12-31',
+  endDate: '2027-01-03',
+  /* 精确到分钟的起止时刻（北京时间 YYYY-MM-DDTHH:mm）：填写后优先于日期，用于到点自动上架 / 超时自动下架 */
+  startAt: '2026-12-31T00:00',
+  endAt: '2027-01-03T23:59',
+  annually: false,
+  /* 一次性统一上架标记（ISO 时间）：写入后不再重复执行，后台面板可查看上架记录 */
+  publishedOnce: '',
   intro: {
     on: true,
     plane: true,
-    santaHat: true,
-    snow: true,
-    lights: true,
+    santaHat: false,   // 元旦不用圣诞帽
+    snow: false,       // 元旦不用雪花
+    lights: true,      // 机身亮片（元旦渲染为金色年份光点）
     durationMs: 4200,
-    caption: '圣诞快乐 · 飞行季',
-    livery: 'red'
+    caption: '元旦快乐 · 新年首飞',
+    livery: 'gold'
   },
   popup: {
     on: true,
-    title: '圣诞快乐',
-    sub: '愿你的每一次起飞，都落在温暖的地方',
-    tree: true,
-    rotate: true,
-    badge: 'MERRY CHRISTMAS',
+    title: '元旦快乐',
+    sub: '新的一年，愿每一次起飞都飞向更好的地方',
+    tree: false,
+    fireworks: true,
+    badge: 'HAPPY NEW YEAR 2027',
+    yearBadge: 'HAPPY NEW YEAR 2027',
+    rotate: false,
     rotation: [
-      { id: 'xmas-r1', title: '圣诞快乐', sub: '愿你的每一次起飞，都落在温暖的地方', badge: 'MERRY CHRISTMAS', ctaText: '去看看收藏馆', ctaHref: '', enabled: true },
-      { id: 'xmas-r2', title: '圣诞花环已就位', sub: '登录账号即可领取限定头像道具，装饰你的头像', badge: 'LIMITED PROP', ctaText: '领取头像道具', ctaHref: '', enabled: true },
-      { id: 'xmas-r3', title: '换一批飞机看看', sub: '首屏机型已开圣诞轮换，点「换一批」随机换一组', badge: 'SHUFFLE', ctaText: '马上换一批', ctaHref: '', enabled: true }
+      { id: 'ny-r1', title: '元旦快乐', sub: '新的一年，愿每一次起飞都飞向更好的地方', badge: 'HAPPY NEW YEAR 2027', ctaText: '去看看收藏馆', ctaHref: '', enabled: true },
+      { id: 'ny-r2', title: '元旦烟花头像框已就位', sub: '登录账号即可领取限定头像框，装饰你的头像', badge: 'LIMITED PROP', ctaText: '领取头像框', ctaHref: 'prop', enabled: true },
+      { id: 'ny-r3', title: '换一批飞机看看', sub: '首屏机型已开元旦轮换，点「换一批」随机换一组', badge: 'SHUFFLE', ctaText: '马上换一批', ctaHref: '', enabled: true }
     ]
   },
   music: {
-    on: true,
+    /* 内置 synth 曲调是圣诞旋律，元旦默认不自动播放；后台要开请改 source:'url' 并填新年代曲音频地址 */
+    on: false,
     source: 'synth',
     url: '',
     volume: 0.32,
-    autoplay: true,
+    autoplay: false,
     remember: true,
-    title: '平安夜飞行曲'
+    title: '新年首飞序曲'
   },
   prop: {
     on: true,
-    key: 'xmas-wreath-2026',
-    name: '圣诞花环',
-    style: 'wreath',
+    key: 'newyear-fireworks-2027',
+    name: '元旦烟花',
+    style: 'fireworks',
     autoEquip: true,
-    days: 3
+    days: 7,
+    /* 头像框收藏栏：我的页展示的框全在这里，enabled=false 即下架，startDate/endDate 控制可领窗口（留空=常驻） */
+    frames: [
+      {
+        key: 'xmas-wreath-2026',
+        name: '圣诞花环',
+        style: 'wreath',
+        festival: '圣诞节',
+        startDate: '2026-12-24',
+        endDate: '2026-12-28',
+        desc: '圣诞节限定 · 节日期间登录自动送达',
+        enabled: true
+      },
+      {
+        key: 'newyear-fireworks-2027',
+        name: '元旦烟花',
+        style: 'fireworks',
+        festival: '元旦',
+        startDate: '2026-12-31',
+        endDate: '2027-01-03',
+        desc: '元旦限定 · 节日期间登录自动送达',
+        enabled: true
+      }
+    ]
   },
   hero: {
     on: true,
@@ -80,11 +112,12 @@ export const DEFAULT_CONFIG = {
     on: true,
     items: [
       {
-        id: 'xmas-b1',
-        title: '圣诞限定 · 首屏机型轮换中',
-        sub: '收藏馆节日模式已开启，登录可领圣诞花环头像道具',
+        id: 'ny-b1',
+        title: '元旦快乐 · 2027',
+        sub: '收藏馆元旦模式已开启，登录可领元旦烟花头像框',
         href: '',
         image: '',
+        tone: 'newyear',
         enabled: true
       }
     ]
@@ -107,6 +140,72 @@ function num(v, dflt, min, max) {
   if (!Number.isFinite(n)) return dflt;
   return Math.min(max, Math.max(min, n));
 }
+const FRAME_STYLES = ['wreath', 'santa', 'star', 'fireworks', 'newyear'];
+
+function frameStyle(v, dflt) {
+  const x = str(v, 12);
+  if (FRAME_STYLES.indexOf(x) >= 0) return x;
+  if (dflt === '') return '';
+  return dflt || 'star';
+}
+
+/** 头像框收藏栏归一化：key 去重、白名单字段、最多 12 个 */
+function normFrames(raw, dflt) {
+  const arr = Array.isArray(raw) ? raw : dflt;
+  const out = [];
+  arr.slice(0, 12).forEach(function (it) {
+    const x = obj(it);
+    const key = str(x.key, 48);
+    if (!key) return;
+    if (out.some(function (f) { return f.key === key; })) return;
+    out.push({
+      key: key,
+      name: str(x.name, 24) || key,
+      style: frameStyle(x.style, 'star'),
+      festival: str(x.festival, 24),
+      startDate: dateStr(x.startDate, '') || '',
+      endDate: dateStr(x.endDate, '') || '',
+      desc: str(x.desc, 80),
+      enabled: bool(x.enabled, true)
+    });
+  });
+  if (!out.length) {
+    return (dflt || []).map(function (f) { return JSON.parse(JSON.stringify(f)); });
+  }
+  return out;
+}
+
+/* 北京时间「YYYY-MM-DDTHH:mm」规范化：也接受带秒 / 带时区的完整 ISO */
+function atStr(v) {
+  const s0 = String(v || '').trim();
+  if (!s0) return '';
+  let t = s0;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s0)) t = s0 + ':00+08:00';
+  else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(s0)) t = s0 + '+08:00';
+  const ms = Date.parse(t);
+  if (!Number.isFinite(ms)) return '';
+  return toBeijingIso(ms);
+}
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+
+/** 绝对毫秒 → 北京时间 'YYYY-MM-DDTHH:mm' */
+export function toBeijingIso(ms) {
+  const d = new Date(ms + 8 * 3600000);
+  return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) +
+    'T' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes());
+}
+
+/** 北京时间 'YYYY-MM-DDTHH:mm' → 绝对毫秒；非法返回 null。isEnd 时取该分钟最后一刻 */
+export function atMs(v, isEnd) {
+  const s0 = String(v || '');
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s0)) return null;
+  let ms = Date.parse(s0 + ':00+08:00');
+  if (!Number.isFinite(ms)) return null;
+  if (isEnd) ms = ms + 59999;
+  return ms;
+}
+
 function dateStr(v, dflt) {
   const s = String(v || '').trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
@@ -124,7 +223,11 @@ export function normalizeConfig(raw) {
     label: str(r.label, 32) || d.label,
     startDate: dateStr(r.startDate, d.startDate),
     endDate: dateStr(r.endDate, d.endDate),
+    /* 未传时回落到内置默认（元旦窗口），避免空配置读出空时刻 */
+    startAt: atStr(r.startAt) || atStr(d.startAt) || '',
+    endAt: atStr(r.endAt) || atStr(d.endAt) || '',
     annually: bool(r.annually, d.annually),
+    publishedOnce: str(r.publishedOnce, 40) || '',
     updatedAt: str(r.updatedAt, 40) || ''
   };
 
@@ -147,7 +250,9 @@ export function normalizeConfig(raw) {
     title: str(rp.title, 40) || d.popup.title,
     sub: str(rp.sub, 120),
     badge: str(rp.badge, 40),
+    yearBadge: str(rp.yearBadge, 40),
     tree: bool(rp.tree, d.popup.tree),
+    fireworks: bool(rp.fireworks, d.popup.fireworks),
     rotate: bool(rp.rotate, d.popup.rotate),
     rotation: rot.slice(0, 10).map(function (it, i) {
       const x = obj(it);
@@ -176,13 +281,22 @@ export function normalizeConfig(raw) {
   };
 
   const rr = obj(r.prop);
+  const propFrames = normFrames(rr.frames, d.prop.frames);
+  const propKey = str(rr.key, 48) || d.prop.key;
+  /* style 兜底：后台面板若仍提交圣诞取值，用收藏栏里同 key 的框样式纠正，避免元旦框被存回 star */
+  let propStyle = frameStyle(rr.style, '');
+  /* 收藏栏同 key 的框样式是权威来源：旧面板只认 wreath/santa/star，提交上来会把元旦框存回 star */
+  const hitFrame = propFrames.filter(function (f) { return f.key === propKey; })[0];
+  if (hitFrame) propStyle = hitFrame.style;
+  else if (!propStyle) propStyle = d.prop.style;
   out.prop = {
     on: bool(rr.on, d.prop.on),
-    key: str(rr.key, 48) || d.prop.key,
+    key: propKey,
     name: str(rr.name, 24) || d.prop.name,
-    style: ['wreath', 'santa', 'star'].indexOf(str(rr.style, 12)) >= 0 ? str(rr.style, 12) : d.prop.style,
+    style: propStyle,
     autoEquip: bool(rr.autoEquip, d.prop.autoEquip),
-    days: num(rr.days, d.prop.days, 1, 31)
+    days: num(rr.days, d.prop.days, 1, 60),
+    frames: propFrames
   };
 
   const rh = obj(r.hero);
@@ -216,11 +330,12 @@ export function normalizeConfig(raw) {
     items: bitems.slice(0, 6).map(function (it, i) {
       const x = obj(it);
       return {
-        id: str(x.id, 40) || 'xmas-b' + (i + 1),
+        id: str(x.id, 40) || 'bn-' + (i + 1),
         title: str(x.title, 60),
         sub: str(x.sub, 120),
         href: str(x.href, 300),
         image: str(x.image, 2000),
+        tone: str(x.tone, 16) === 'newyear' || str(x.tone, 16) === 'christmas' ? str(x.tone, 16) : '',
         enabled: bool(x.enabled, true)
       };
     })
@@ -241,7 +356,8 @@ function boundMs(s, year, isEnd) {
   } else {
     return null;
   }
-  const base = Date.UTC(y, m - 1, d, 0, 0, 0);
+  /* 按北京时间当天零点换算（UTC+8 偏移），避免纯日期窗口错开 8 小时 */
+  const base = Date.UTC(y, m - 1, d, 0, 0, 0) - 8 * 3600000;
   return isEnd ? base + 86399999 : base;
 }
 
@@ -252,17 +368,47 @@ function boundMs(s, year, isEnd) {
 export function windowState(cfg, nowMs) {
   const now = typeof nowMs === 'number' ? nowMs : Date.now();
   const year = new Date(now).getUTCFullYear();
-  let startMs = boundMs(cfg.startDate, year, false);
-  let endMs = boundMs(cfg.endDate, year, true);
+  /* annually=true 时只取月-日（忽略年份）；否则按配置里的绝对日期 */
+  const ann = cfg.annually === true;
+  const sd = ann ? String(cfg.startDate || '').slice(-5) : cfg.startDate;
+  const ed = ann ? String(cfg.endDate || '').slice(-5) : cfg.endDate;
+  let startMs = boundMs(sd, year, false);
+  let endMs = boundMs(ed, year, true);
   if (startMs === null || endMs === null) return { active: false, reason: 'bad_window', startMs: 0, endMs: 0 };
-  if (cfg.annually) {
-    startMs = boundMs(cfg.startDate.slice(-5), year, false);
-    endMs = boundMs(cfg.endDate.slice(-5), year, true);
-    if (startMs !== null && endMs !== null && endMs < startMs) endMs = boundMs(cfg.endDate.slice(-5), year + 1, true);
+
+  /* 跨年窗口（如 12-31 ~ 01-03）：选出包含当前时刻的那一段，避免 1 月初被判成未开始 */
+  if (endMs < startMs) {
+    const sA = boundMs(sd, year, false), eA = boundMs(ed, year + 1, true);
+    const sB = boundMs(sd, year - 1, false), eB = boundMs(ed, year, true);
+    if (now >= sA && now <= eA) { startMs = sA; endMs = eA; }
+    else if (now >= sB && now <= eB) { startMs = sB; endMs = eB; }
+    else if (now < sA) { startMs = sA; endMs = eA; }
+    else { startMs = sB; endMs = eB; }
+  }
+
+  /* 精确到分钟的起止时刻优先（每年复用时不生效，避免年份写死） */
+  if (!ann) {
+    const sAt = atMs(cfg.startAt, false);
+    const eAt = atMs(cfg.endAt, true);
+    if (sAt !== null) startMs = sAt;
+    if (eAt !== null) endMs = eAt;
+    if (endMs < startMs) return { active: false, reason: 'bad_window', startMs: startMs, endMs: endMs };
   }
   if (now < startMs) return { active: false, reason: 'not_started', startMs: startMs, endMs: endMs };
   if (now > endMs) return { active: false, reason: 'expired', startMs: startMs, endMs: endMs };
   return { active: true, reason: 'in_window', startMs: startMs, endMs: endMs };
+}
+
+/**
+ * 单个头像框的可领窗口判定：startDate / endDate 留空视为常驻；
+ * 后台 enabled=false 直接视为不可领，已拥有的仍然保留在收藏里。
+ */
+export function frameState(frame, nowMs) {
+  const f = obj(frame);
+  if (f.enabled === false) return { available: false, reason: 'disabled' };
+  if (!f.startDate || !f.endDate) return { available: true, reason: 'always' };
+  const w = windowState({ startDate: f.startDate, endDate: f.endDate, annually: false }, nowMs);
+  return { available: !!w.active, reason: w.reason, startMs: w.startMs, endMs: w.endMs };
 }
 
 function isoOf(ms) {
@@ -298,6 +444,44 @@ async function kvGet(env) {
   }
 }
 
+
+/* 一次性统一上架：把「横幅 / 公告 / 广告」中 enabled=false 的条目恢复上线。
+   不做商品与 AI 入口（涉及定价与额度，误上线有业务风险，交由后台面板手动勾选模块执行）。 */
+const PUB_ONCE = [
+  { key: 'site:banners:v1', name: '横幅' },
+  { key: 'site:notices:v1', name: '公告' },
+  { key: 'site:ads:v1', name: '广告' }
+];
+
+async function publishOnce(env) {
+  const kv = env && env.NEWS_KV;
+  if (!kv) return [];
+  const done = [];
+  for (let i = 0; i < PUB_ONCE.length; i++) {
+    const m = PUB_ONCE[i];
+    try {
+      const raw = await kv.get(m.key);
+      if (!raw) { done.push({ name: m.name, count: 0, note: '未保存过，按内置默认展示' }); continue; }
+      let parsed = null;
+      try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+      if (!parsed) { done.push({ name: m.name, count: 0, note: '数据格式异常，跳过' }); continue; }
+      const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.items) ? parsed.items : null);
+      if (!items || !items.length) { done.push({ name: m.name, count: 0, note: '无条目' }); continue; }
+      let n = 0;
+      items.forEach(function (it) { if (it && it.enabled === false) { it.enabled = true; n++; } });
+      if (!n) { done.push({ name: m.name, count: 0 }); continue; }
+      let val;
+      if (Array.isArray(parsed)) val = items;
+      else { parsed.items = items; parsed.updatedAt = Date.now(); if (parsed.v === undefined) parsed.v = 2; val = parsed; }
+      await kv.put(m.key, JSON.stringify(val));
+      done.push({ name: m.name, count: n });
+    } catch (e) {
+      done.push({ name: m.name, count: 0, error: String((e && e.message) || e) });
+    }
+  }
+  return done;
+}
+
 export async function onRequestOptions(context) {
   return preflight(context.request) || new Response(null, { status: 204 });
 }
@@ -318,6 +502,25 @@ export async function onRequestGet(context) {
   }
   const store = await kvGet(env);
   const cfg = store.config;
+  /* 首次读取执行一次统一上架（写标记后不再重复；KV 为空时只落标记，不改任何条目） */
+  if (!cfg.publishedOnce && store.available && env && env.NEWS_KV) {
+    try {
+      const done = await publishOnce(env);
+      cfg.publishedOnce = nowIso();
+      await env.NEWS_KV.put(KV_KEY, JSON.stringify(cfg));
+      try {
+        const prev = await env.NEWS_KV.get('site:publish-log:v1', 'json');
+        const log = Array.isArray(prev) ? prev : [];
+        log.unshift({
+          at: cfg.publishedOnce,
+          atLocal: toBeijingIso(Date.now()),
+          changed: done.reduce(function (a, x) { return a + (x.count || 0); }, 0),
+          modules: done.map(function (x) { return { id: '', name: x.name, changed: x.count || 0, total: 0, skipped: x.note || '', error: x.error || '' }; })
+        });
+        await env.NEWS_KV.put('site:publish-log:v1', JSON.stringify(log.slice(0, 20)));
+      } catch (e2) { /* 记录失败不影响主流程 */ }
+    } catch (e) { /* 上架失败不影响节日渲染 */ }
+  }
   const win = windowState(cfg);
   if (wantAll) {
     if (!(await isAdmin(request, env))) return fail('未授权：请先登录后台', 401, request);
