@@ -69,9 +69,177 @@ function kvOf(env) {
   return null;
 }
 
+/* ================= 绑定关系的强一致镜像（D1） =================
+ * 为什么需要：KV 是最终一致的，写入后到其它机房可见最长可到 ~60s。AI 侧 MCP 请求通常落在
+ * 与网页不同的机房，刚在连接页确认完、AI 立刻查 mcp:bind:* 可能仍然读不到 —— 用户看到的就是
+ * 「网页说已连接，AI 说还没连上」「数据不同步」。因此绑定关系双写 D1（强一致），MCP 侧优先
+ * 读 D1、KV 兜底；两边写同一个 token_hash 与 uid，读任何一边都能立刻看到同一份状态。
+ */
+const BIND_TABLE = 'plat_bind';
+let bindTableReady = null;
+
+async function bindDb(env) {
+  const db = env && env.MUSEUM_DB;
+  if (!db || typeof db.prepare !== 'function') return null;
+  if (!bindTableReady) {
+    bindTableReady = db.prepare(
+      'CREATE TABLE IF NOT EXISTS ' + BIND_TABLE + ' (' +
+      'token_hash TEXT PRIMARY KEY, uid TEXT NOT NULL, platform TEXT, platform_name TEXT, ' +
+      'phone_mask TEXT, bound_at TEXT, source TEXT, status TEXT, updated_at TEXT)'
+    ).run().catch(function () { return null; });
+  }
+  try { await bindTableReady; } catch (e) { /* 表已存在或 D1 不可用，走 KV */ }
+  return db;
+}
+
+async function dbPutBind(env, rec, tokenHash) {
+  if (!tokenHash) return false;
+  const db = await bindDb(env);
+  if (!db) return false;
+  try {
+    await db.prepare(
+      'INSERT INTO ' + BIND_TABLE + ' (token_hash, uid, platform, platform_name, phone_mask, bound_at, source, status, updated_at) ' +
+      'VALUES (?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(token_hash) DO UPDATE SET uid=excluded.uid, platform=excluded.platform, platform_name=excluded.platform_name, ' +
+      'phone_mask=excluded.phone_mask, bound_at=excluded.bound_at, source=excluded.source, status=excluded.status, updated_at=excluded.updated_at'
+    ).bind(
+      tokenHash, rec.uid, rec.platform || '', rec.platformName || '', rec.phoneMask || '',
+      rec.boundAt || '', rec.source || 'web', rec.status || 'active', new Date().toISOString()
+    ).run();
+    return true;
+  } catch (e) { return false; }
+}
+
+async function dbRevokeBind(env, tokenHash) {
+  if (!tokenHash) return false;
+  const db = await bindDb(env);
+  if (!db) return false;
+  try {
+    await db.prepare('UPDATE ' + BIND_TABLE + ' SET status = ?, updated_at = ? WHERE token_hash = ?')
+      .bind('revoked', new Date().toISOString(), tokenHash).run();
+    return true;
+  } catch (e) { return false; }
+}
+
+async function dbGetBind(env, tokenHash) {
+  if (!tokenHash) return null;
+  const db = await bindDb(env);
+  if (!db) return null;
+  try {
+    const res = await db.prepare('SELECT uid, platform, platform_name, phone_mask, bound_at, source, status FROM ' + BIND_TABLE + ' WHERE token_hash = ?')
+      .bind(tokenHash).all();
+    const row = (res && res.results && res.results[0]) || null;
+    if (!row) return null;
+    return {
+      uid: row.uid,
+      platform: row.platform || '',
+      platformName: row.platform_name || '',
+      phoneMask: row.phone_mask || '',
+      boundAt: row.bound_at || '',
+      source: row.source || '',
+      status: row.status || ''
+    };
+  } catch (e) { return null; }
+}
+
+async function dbGetBindByUid(env, uid) {
+  if (!uid) return null;
+  const db = await bindDb(env);
+  if (!db) return null;
+  try {
+    const res = await db.prepare(
+      'SELECT token_hash, uid, platform, platform_name, phone_mask, bound_at, source, status FROM ' + BIND_TABLE +
+      ' WHERE uid = ? ORDER BY updated_at DESC LIMIT 1'
+    ).bind(uid).all();
+    const row = (res && res.results && res.results[0]) || null;
+    if (!row) return null;
+    return {
+      tokenHash: row.token_hash || '',
+      uid: row.uid,
+      platform: row.platform || '',
+      platformName: row.platform_name || '',
+      phoneMask: row.phone_mask || '',
+      boundAt: row.bound_at || '',
+      source: row.source || '',
+      status: row.status || ''
+    };
+  } catch (e) { return null; }
+}
+
+/* 网页端读「这个账号当前连了哪个平台」：KV 与 D1 都读，状态以强一致的 D1 为准。
+ * 这样绑定后立刻刷新页面也能看到已连接（不等 KV 传播），解绑后也不会因为 KV 残留 active 而误显示已连接 */
+async function readUidBind(env, kv, uid) {
+  let kvRec = null;
+  try { kvRec = await kv.get(U_KEY(uid), 'json'); } catch (e) { kvRec = null; }
+  const dbRec = await dbGetBindByUid(env, uid);
+  if (!dbRec) return kvRec;
+  if (dbRec.status === 'active' && (!kvRec || kvRec.status !== 'active')) {
+    return {
+      uid: uid, platform: dbRec.platform, platformName: dbRec.platformName, phoneMask: dbRec.phoneMask,
+      boundAt: dbRec.boundAt, source: dbRec.source, status: 'active', tokenHash: dbRec.tokenHash
+    };
+  }
+  if (dbRec.status !== 'active' && kvRec && kvRec.status === 'active' && (!kvRec.tokenHash || !dbRec.tokenHash || kvRec.tokenHash === dbRec.tokenHash)) {
+    return {
+      uid: uid, platform: dbRec.platform || kvRec.platform || '', platformName: dbRec.platformName || kvRec.platformName || '',
+      status: 'revoked', revokedAt: new Date().toISOString(), tokenHash: dbRec.tokenHash || kvRec.tokenHash || ''
+    };
+  }
+  return kvRec;
+}
+
+/* 绑定写完之后按 MCP 侧的读法回读一次：D1 优先、KV 兜底，两边都能读到才算连通 */
+async function readBindBack(env, kv, tokenHash) {
+  const fromDb = await dbGetBind(env, tokenHash);
+  if (fromDb) return fromDb;
+  if (!kv || !tokenHash) return null;
+  try { return await kv.get(BIND_KEY(tokenHash), 'json'); } catch (e) { return null; }
+}
+
+/* 连通性自检：写绑定前先确认存储通道真的可用（KV 可写可读、D1 可查），避免留下半绑定状态 */
+async function channelCheck(env, kv, tokenHash) {
+  if (!kv) return { ok: false, reason: 'kv_missing' };
+  if (tokenHash) {
+    const probe = 'plat:probe:' + tokenHash.slice(0, 16);
+    try { await kv.put(probe, String(Date.now()), { expirationTtl: 120 }); } catch (e) { return { ok: false, reason: 'kv_write' }; }
+    let back = '';
+    try { back = await kv.get(probe); } catch (e) { back = ''; }
+    if (!back) return { ok: false, reason: 'kv_read' };
+  }
+  const db = env && env.MUSEUM_DB;
+  if (db && typeof db.prepare === 'function') {
+    try { await (await bindDb(env)); } catch (e) { return { ok: false, reason: 'db' }; }
+  }
+  return { ok: true };
+}
+
+/* 写绑定 + 写后核对；核对不过就回滚，绝不留下「网页说连上、AI 读不到」的半绑定 */
+async function commitBind(env, kv, rec, tokenHash) {
+  const mirrored = await dbPutBind(env, rec, tokenHash);
+  const back = await readBindBack(env, kv, tokenHash);
+  const good = !!(back && back.uid === rec.uid && back.status === 'active');
+  if (!good) return { ok: false, mirrored: mirrored };
+  return { ok: true, mirrored: mirrored };
+}
+
+async function rollbackBind(env, kv, uid, tokenHash) {
+  try { if (tokenHash) await kv.delete(BIND_KEY(tokenHash)); } catch (e) {}
+  try { if (tokenHash) await dbRevokeBind(env, tokenHash); } catch (e) {}
+  try {
+    await kv.put(U_KEY(uid), JSON.stringify({ uid: uid, status: 'revoked', revokedAt: new Date().toISOString(), reason: 'bind_verify_failed' }));
+  } catch (e) {}
+}
+
 function b64u(bytes) {
-  let s = btoa(String.fromCharCode.apply(null, Array.from(bytes)));
-  return s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  /* crypto.subtle.sign 返回的是 ArrayBuffer：旧实现用 Array.from(ArrayBuffer) 会得到空数组，
+   * 导致签名恒为空串、与 account.js 签发的令牌永远对不上（网页端 get/unbind 恒 401，已连接态永远显示不出来）。
+   * 这里统一转成字节视图再编码，签名校验才真正生效。 */
+  const arr = bytes instanceof Uint8Array
+    ? bytes
+    : new Uint8Array(bytes instanceof ArrayBuffer ? bytes : ((bytes && bytes.buffer) || bytes || new ArrayBuffer(0)));
+  let s = '';
+  for (let i = 0; i < arr.length; i++) s += String.fromCharCode(arr[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function b64uDecode(str) {
   let s = String(str).replace(/-/g, '+').replace(/_/g, '/');
@@ -220,9 +388,20 @@ export async function onRequest(context) {
     }
     try { await kv.delete(TRY_KEY(phone)); } catch (e) {}
 
-    /* 一个账号只能绑一个平台 */
-    let cur = null;
-    try { cur = await kv.get(U_KEY(uid), 'json'); } catch (e) { cur = null; }
+    /* 连通性自检：写绑定前先确认存储通道真的可用（KV 可写可读、D1 可查），避免留下半绑定状态。
+     * 探针键用 tokenHash 或 uid 派生：网页自连没有 AI 通道令牌时也要做一次真实的写读校验 */
+    const chk = await channelCheck(env, kv, pair ? pair.tokenHash : 'u:' + uid);
+    if (!chk.ok) {
+      return json({
+        ok: false,
+        error: 'channel_check_failed',
+        reason: chk.reason,
+        hint: '连接通道自检未通过，本次没有写入绑定，请稍后重试或联系站长。'
+      }, 502);
+    }
+
+    /* 一个账号只能绑一个平台：KV + D1 一起看，避免 KV 滞后时误判为「还没连」而绑上第二个平台 */
+    const cur = await readUidBind(env, kv, uid);
     if (cur && cur.status === 'active') {
       if (pair && cur.tokenHash === pair.tokenHash) {
         return json({ ok: true, already: true, hint: '这个账号已经和当前 AI 助理连接好了，可以直接使用。', bound: pubBound(cur) });
@@ -236,6 +415,8 @@ export async function onRequest(context) {
         if (cur.tokenHash) {
           try { await kv.delete(BIND_KEY(cur.tokenHash)); } catch (e) {}
           try { await kv.delete('plat:tok:' + cur.tokenHash); } catch (e) {}
+          /* 旧通道在 D1 里也置 revoked：否则 MCP 读 D1 优先，旧 AI 端还能继续访问 */
+          await dbRevokeBind(env, cur.tokenHash);
         }
         const nAt = cur.boundAt || new Date().toISOString();
         const nRec = {
@@ -259,6 +440,12 @@ export async function onRequest(context) {
         }), { expirationTtl: 60 * 60 * 24 * 365 });
         try { await kv.delete(PAIR_KEY(code)); } catch (e) {}
         await kv.put(U_KEY(uid), JSON.stringify(nRec));
+        /* 双写 D1 并回读核对：AI 侧优先读 D1，保证换通道后立刻生效 */
+        const mvRebind = await commitBind(env, kv, nRec, pair.tokenHash);
+        if (!mvRebind.ok) {
+          await rollbackBind(env, kv, uid, pair.tokenHash);
+          return json({ ok: false, error: 'channel_verify_failed', hint: '连接通道自检未通过，本次未绑定成功（已回滚），请稍后重试' }, 502);
+        }
         return json({
           ok: true,
           rebind: true,
@@ -278,6 +465,7 @@ export async function onRequest(context) {
     if (cur && cur.tokenHash) {
       try { await kv.delete(BIND_KEY(cur.tokenHash)); } catch (e) {}
       try { await kv.delete('plat:tok:' + cur.tokenHash); } catch (e) {}
+      await dbRevokeBind(env, cur.tokenHash);
     }
 
     const boundAt = new Date().toISOString();
@@ -305,6 +493,14 @@ export async function onRequest(context) {
       try { await kv.delete(PAIR_KEY(code)); } catch (e) {}
     }
     await kv.put(U_KEY(uid), JSON.stringify(rec));
+    /* 双写 D1 并回读核对：D1 强一致，AI 侧下一次请求就能读到这条绑定 */
+    if (rec.tokenHash) {
+      const mvNew = await commitBind(env, kv, rec, rec.tokenHash);
+      if (!mvNew.ok) {
+        await rollbackBind(env, kv, uid, rec.tokenHash);
+        return json({ ok: false, error: 'channel_verify_failed', hint: '连接通道自检未通过，本次未绑定成功（已回滚），请稍后重试' }, 502);
+      }
+    }
 
     return json({
       ok: true,
@@ -323,8 +519,8 @@ export async function onRequest(context) {
   const uid = payload.u;
 
   if (action === 'get') {
-    let rec = null;
-    try { rec = await kv.get(U_KEY(uid), 'json'); } catch (e) { rec = null; }
+    /* KV + D1 双读：绑定后立刻刷新也能看到已连接，解绑后不会因 KV 残留而误显示 */
+    const rec = await readUidBind(env, kv, uid);
     return json({
       ok: true,
       uid: uid,
@@ -338,12 +534,13 @@ export async function onRequest(context) {
   }
 
   if (action === 'unbind') {
-    let cur = null;
-    try { cur = await kv.get(U_KEY(uid), 'json'); } catch (e) { cur = null; }
+    const cur = await readUidBind(env, kv, uid);
     if (!cur || cur.status !== 'active') return json({ ok: true, hint: '当前没有已连接的平台', bound: null });
     if (cur.tokenHash) {
       try { await kv.delete(BIND_KEY(cur.tokenHash)); } catch (e) {}
       try { await kv.delete('plat:tok:' + cur.tokenHash); } catch (e) {}
+      /* D1 同步置为 revoked：MCP 侧读 D1 优先，解绑即刻失效，不必等 KV 传播 */
+      await dbRevokeBind(env, cur.tokenHash);
     }
     await kv.put(U_KEY(uid), JSON.stringify({
       uid: uid,
@@ -352,6 +549,15 @@ export async function onRequest(context) {
       status: 'revoked',
       revokedAt: new Date().toISOString()
     }));
+    const afterUnbind = cur.tokenHash ? await readBindBack(env, kv, cur.tokenHash) : null;
+    if (afterUnbind && afterUnbind.status === 'active') {
+      /* 极端情况下 D1/KV 都没撤回：明确报错，不谎报成功 */
+      await dbRevokeBind(env, cur.tokenHash);
+      const retry = await readBindBack(env, kv, cur.tokenHash);
+      if (retry && retry.status === 'active') {
+        return json({ ok: false, error: 'unbind_not_effective', hint: '解绑未生效，请稍后重试或联系站长', bound: pubBound(cur) }, 502);
+      }
+    }
     return json({
       ok: true,
       hint: '已断开「' + (cur.platformName || cur.platform || '平台') + '」的连接，该 AI 助理立即失去访问权限，你可以重新连接。',

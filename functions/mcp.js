@@ -91,6 +91,104 @@ function kvPick(env) {
   return null;
 }
 
+/* ---- 账号 uid 规整与账号私有数据的唯一真源 ----
+ * 网页端所有账号私有数据（收藏等）都在 KV acct:u:<uid> 的 JSON 里，由 functions/api/account.js 读写；
+ * MCP 侧过去只读写 D1 favorites 表，键名还带 'gc:' 前缀，与网页端完全不相交 —— 用户因此看到
+ * 「连上了但数据不同步」。现在统一以 KV 为准、D1 仅作兼容镜像，两边读写同一份数据。
+ */
+function uidOf(auth) {
+  const s = String((auth && auth.user_id) || '');
+  return s.indexOf('gc:') === 0 ? s.slice(3) : s;
+}
+
+async function kvUserOf(env, uid) {
+  const kv = kvPick(env);
+  if (!kv || !uid) return null;
+  try { return await kv.get('acct:u:' + uid, 'json'); } catch (e) { return null; }
+}
+
+/* 收藏：KV（真源）∪ D1（旧镜像），去重后返回，网页端与 AI 侧看到的永远是同一份 */
+async function favoritesOf(env, auth) {
+  const uid = uidOf(auth);
+  const user = await kvUserOf(env, uid);
+  const kvIds = Array.isArray(user && user.favorites) ? user.favorites.map(String) : [];
+  const seen = Object.create(null);
+  const out = [];
+  for (let i = 0; i < kvIds.length; i++) {
+    const id = kvIds[i];
+    if (id && !seen[id]) { seen[id] = 1; out.push({ aircraft_id: id, created_at: (user && user.updatedAt) || '' }); }
+  }
+  try {
+    const rows = await all(env, 'SELECT aircraft_id, created_at FROM favorites WHERE user_id = ? OR user_id = ?', [auth.user_id, uid]);
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] || {};
+      if (r.aircraft_id && !seen[r.aircraft_id]) { seen[r.aircraft_id] = 1; out.push({ aircraft_id: r.aircraft_id, created_at: r.created_at || '' }); }
+    }
+  } catch (e) { /* D1 不可用时只用 KV */ }
+  return out;
+}
+
+/* 收藏写入：改 KV（网页端立刻能看到），再回读校验；D1 由调用方补镜像，失败不影响主流程 */
+async function favoritesMutate(env, auth, mutate) {
+  const kv = kvPick(env);
+  const uid = uidOf(auth);
+  if (!kv || !uid) return { ok: false, reason: 'no_kv' };
+  let user = null;
+  try { user = await kv.get('acct:u:' + uid, 'json'); } catch (e) { user = null; }
+  if (!user) return { ok: false, reason: 'no_user' };
+  const list = Array.isArray(user.favorites) ? user.favorites.slice() : [];
+  const res = mutate(list);
+  user.favorites = res.list;
+  user.updatedAt = new Date().toISOString();
+  try { await kv.put('acct:u:' + uid, JSON.stringify(user)); } catch (e) { return { ok: false, reason: 'write' }; }
+  const back = await kvUserOf(env, uid);
+  const after = Array.isArray(back && back.favorites) ? back.favorites.map(String) : null;
+  return { ok: true, list: user.favorites, changed: !!res.changed, verified: after ? after.join(',') === user.favorites.join(',') : null };
+}
+
+/* ---- 绑定关系读取：D1 强一致优先，KV 兜底 ----
+ * functions/api/platform.js 在 claim/unbind 时双写 D1(plat_bind) 与 KV；这里优先读 D1，
+ * 绑完下一次 MCP 请求立刻生效，解绑也立刻失效，不受 KV 跨机房传播延迟影响。
+ */
+const BIND_TABLE = 'plat_bind';
+let bindTableReady = null;
+
+async function d1Bind(env, tokenHash) {
+  const db = env && env.MUSEUM_DB;
+  if (!db || typeof db.prepare !== 'function' || !tokenHash) return null;
+  if (!bindTableReady) {
+    bindTableReady = db.prepare(
+      'CREATE TABLE IF NOT EXISTS ' + BIND_TABLE + ' (' +
+      'token_hash TEXT PRIMARY KEY, uid TEXT NOT NULL, platform TEXT, platform_name TEXT, ' +
+      'phone_mask TEXT, bound_at TEXT, source TEXT, status TEXT, updated_at TEXT)'
+    ).run().catch(function () { return null; });
+  }
+  try { await bindTableReady; } catch (e) { return null; }
+  try {
+    const res = await db.prepare('SELECT uid, platform, platform_name, phone_mask, bound_at, source, status FROM ' + BIND_TABLE + ' WHERE token_hash = ?')
+      .bind(tokenHash).all();
+    const row = (res && res.results && res.results[0]) || null;
+    if (!row) return null;
+    return {
+      uid: row.uid,
+      platform: row.platform || '',
+      platformName: row.platform_name || '',
+      phoneMask: row.phone_mask || '',
+      boundAt: row.bound_at || '',
+      source: row.source || '',
+      status: row.status || ''
+    };
+  } catch (e) { return null; }
+}
+
+async function bindRecord(env, tokenHash) {
+  const row = await d1Bind(env, tokenHash);
+  if (row) return row; /* D1 有记录就以它为准，revoked 也就直接判失效，不再回落到可能滞后且仍是 active 的 KV */
+  const kv = kvPick(env);
+  if (!kv || !tokenHash) return null;
+  try { return await kv.get('mcp:bind:' + tokenHash, 'json'); } catch (e) { return null; }
+}
+
 async function authenticate(request, env) {
   const h = request.headers.get('Authorization') || request.headers.get('authorization') || '';
   if (!h) return { error: '未授权：缺少 Authorization 头，请使用 Bearer Token' };
@@ -140,9 +238,9 @@ async function authenticate(request, env) {
   };
   /* 这条 MCP 令牌若已在连接页被用户用「手机号 + 登录密码」确认过，即升级为该馆内账号身份 */
   const bindKv = kvPick(env);
-  if (bindKv && tokenHash) {
+  if (tokenHash) {
     try {
-      const b = await bindKv.get('mcp:bind:' + tokenHash, 'json');
+      const b = await bindRecord(env, tokenHash);
       if (b && b.uid && b.status === 'active') {
         const sc = ['read:public', 'read:private', 'write:private'];
         for (let i = 0; i < scopes.length; i++) if (sc.indexOf(scopes[i]) < 0) sc.push(scopes[i]);
@@ -566,13 +664,19 @@ const TOOLS = [
     scope: 'read:private',
     annotations: { readOnlyHint: true, idempotentHint: true },
     run: async (ctx) => {
-      const rows = await all(
-        ctx.env,
-        `SELECT f.aircraft_id, f.created_at, a.model, a.category FROM favorites f
-         LEFT JOIN aircraft a ON a.id = f.aircraft_id WHERE f.user_id = ? ORDER BY f.created_at DESC`,
-        [ctx.auth.user_id],
-      );
-      return txt(rows.length ? { count: rows.length, items: rows } : { count: 0, items: [], message: '当前无收藏记录' });
+      const list = await favoritesOf(ctx.env, ctx.auth);
+      if (!list.length) return txt({ count: 0, items: [], message: '当前无收藏记录' });
+      const ids = list.map((x) => x.aircraft_id);
+      const ph = ids.map(() => '?').join(',');
+      let meta = [];
+      try { meta = await all(ctx.env, `SELECT id, model, category FROM aircraft WHERE id IN (${ph})`, ids); } catch (e) { meta = []; }
+      const byId = Object.create(null);
+      for (let i = 0; i < meta.length; i++) byId[meta[i].id] = meta[i];
+      const items = list.map((x) => {
+        const m = byId[x.aircraft_id] || {};
+        return { aircraft_id: x.aircraft_id, model: m.model || '', category: m.category || '', created_at: x.created_at || '' };
+      });
+      return txt({ count: items.length, items, source: 'account-kv' });
     },
   },
   {
@@ -671,8 +775,17 @@ const TOOLS = [
     run: async (ctx, args) => {
       const ac = await first(ctx.env, 'SELECT id, model FROM aircraft WHERE id = ?', [String(args.aircraft_id)]);
       if (!ac) throw toolErr(`未找到机型：${args.aircraft_id}`);
-      await run(ctx.env, 'INSERT OR REPLACE INTO favorites (user_id, aircraft_id) VALUES (?,?)', [ctx.auth.user_id, ac.id]);
-      return txt({ ok: true, aircraft_id: ac.id, model: ac.model });
+      const mut = await favoritesMutate(ctx.env, ctx.auth, function (list) {
+        if (list.indexOf(ac.id) < 0) { list.push(ac.id); return { list: list, changed: true }; }
+        return { list: list, changed: false };
+      });
+      if (!mut.ok) throw toolErr('账号资料暂时读不到（' + mut.reason + '），收藏未写入，请稍后重试。');
+      try { await run(ctx.env, 'INSERT OR REPLACE INTO favorites (user_id, aircraft_id) VALUES (?,?)', [uidOf(ctx.auth), ac.id]); } catch (e) { /* D1 只是镜像 */ }
+      return txt({
+        ok: true, aircraft_id: ac.id, model: ac.model, changed: mut.changed,
+        total: mut.list.length, synced: mut.verified !== false, source: 'account-kv',
+        message: '已写入账号收藏，网页端「我的收藏」立即可见。',
+      });
     },
   },
   {
@@ -682,8 +795,16 @@ const TOOLS = [
     scope: 'write:private',
     annotations: { readOnlyHint: false, destructiveHint: true },
     run: async (ctx, args) => {
-      await run(ctx.env, 'DELETE FROM favorites WHERE user_id = ? AND aircraft_id = ?', [ctx.auth.user_id, String(args.aircraft_id)]);
-      return txt({ ok: true, aircraft_id: args.aircraft_id, removed: true });
+      const aid = String(args.aircraft_id);
+      const mut = await favoritesMutate(ctx.env, ctx.auth, function (list) {
+        const i = list.indexOf(aid);
+        if (i >= 0) { list.splice(i, 1); return { list: list, changed: true }; }
+        return { list: list, changed: false };
+      });
+      if (!mut.ok) throw toolErr('账号资料暂时读不到（' + mut.reason + '），解绑收藏未生效，请稍后重试。');
+      try { await run(ctx.env, 'DELETE FROM favorites WHERE user_id = ? AND aircraft_id = ?', [uidOf(ctx.auth), aid]); } catch (e) { /* D1 只是镜像 */ }
+      try { await run(ctx.env, 'DELETE FROM favorites WHERE user_id = ? AND aircraft_id = ?', [ctx.auth.user_id, aid]); } catch (e) { /* 清掉旧 gc: 前缀残留 */ }
+      return txt({ ok: true, aircraft_id: aid, removed: true, changed: mut.changed, total: mut.list.length, synced: mut.verified !== false, source: 'account-kv' });
     },
   },
   {

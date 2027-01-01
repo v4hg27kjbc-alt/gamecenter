@@ -166,6 +166,15 @@
     $('doneTime').textContent = fmt(bound && bound.boundAt);
     $('doneLine').textContent = '当前 AI 助理已与你的馆内账号建立连接，可以正常调取馆内资料与个人数据了。';
     try { document.title = '已正式连接 · 民航客机收藏馆'; } catch (e) {}
+    /* 通知站内其它标签页/窗口：绑定已生效，立刻重新拉取「平台连接」状态，无需用户手动刷新 */
+    try {
+      localStorage.setItem('gc_plat_mark', String(Date.now()));
+      if (window.BroadcastChannel) {
+        var bc = new BroadcastChannel('gc_platform_sync');
+        bc.postMessage({ type: 'bound', at: Date.now(), platform: (bound && bound.platformName) || '', platformId: (bound && bound.platform) || pid || '' });
+        bc.close();
+      }
+    } catch (e) {}
   }
 
   /* 1) 没有连接码也没有平台参数 → 提示从 AI 助理发起 */

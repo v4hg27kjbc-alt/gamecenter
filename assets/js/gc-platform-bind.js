@@ -8,6 +8,8 @@
   'use strict';
   var API = '/api/platform';
   var TK = 'gc_acct_token';
+  /* 连接状态变更广播键：连接页 / 其它标签页 / AI 端完成后写一个时间戳，站内据此重新拉状态 */
+  var MARK = 'gc_plat_mark';
   var st = {
     loaded: false,
     platforms: [],
@@ -16,13 +18,30 @@
     phone: '',
     busy: false,
     msg: '',
-    msgKind: ''
+    msgKind: '',
+    stale: false
   };
+  var loading = null;
+  var refreshTimer = null;
 
   function $(id) { return document.getElementById(id); }
   function root() { return $('gcPlatRoot'); }
+
+  /* 登录态来源与全站账号体系对齐：主键 → 兼容键 → sessionStorage → Cookie */
+  function cookieTok() {
+    try {
+      var m = String(document.cookie || '').match(/(?:^|;\s*)gc_acct_token=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : '';
+    } catch (e) { return ''; }
+  }
   function tok() {
-    try { return localStorage.getItem(TK) || localStorage.getItem('gcAcctToken') || ''; } catch (e) { return ''; }
+    var v = '';
+    try { v = localStorage.getItem(TK) || ''; } catch (e) { v = ''; }
+    if (!v) { try { v = sessionStorage.getItem(TK) || ''; } catch (e) { v = ''; } }
+    if (!v) { try { v = localStorage.getItem('gcAcctToken') || ''; } catch (e) { v = ''; } }
+    if (!v) v = cookieTok();
+    if (!v) { try { v = (window.gcAccount && window.gcAccount.state && window.gcAccount.state.token) || ''; } catch (e) { v = ''; } }
+    return String(v || '').trim() === 'undefined' ? '' : String(v || '').trim();
   }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -164,31 +183,54 @@
     if (!box) return;
     var b = st.bound || {};
     var src = b.source === 'ai-agent' ? 'AI 助理发起' : '网页直接连接';
+    var name = b.platformName || (b.platform === 'doubao' ? '豆包办公' : b.platform === 'workbuddy' ? 'WorkBuddy' : b.platform === 'qwen' ? '千问办公' : '平台');
     box.innerHTML = ''
       + '<div class="gcplat-state">'
       + '  <span class="gcplat-dot"></span>'
-      + '  <div><b>已正式连接 · ' + esc(b.platformName || '平台') + '</b>'
-      + '  <small>AI 助理与网页端同步生效，可正常调取馆内资源</small></div>'
+      + '  <div><b>已连接 · ' + esc(name) + '</b>'
+      + '  <small>连接状态：已连接 · AI 助理与网页端同步生效</small></div>'
       + '</div>'
       + '<div class="gcplat-kv">'
+      + '  <div><i>连接平台</i>' + esc(name) + '</div>'
+      + '  <div><i>状态</i>已连接</div>'
       + '  <div><i>账号手机</i>' + esc(b.phoneMask || '—') + '</div>'
       + '  <div><i>连接方式</i>' + esc(src) + '</div>'
       + '  <div><i>连接时间</i>' + esc(fmt(b.boundAt)) + '</div>'
       + '</div>'
       + '<div class="gcplat-row">'
-      + '  <button class="gcplat-btn danger" id="gcPlatUnbind">断开连接</button>'
-      + '  <span style="font-size:11.5px;color:#7b8ba6">换平台需先断开，再重新连接</span>'
+      + '  <button class="gcplat-btn danger" id="gcPlatUnbind"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? '解绑中…' : '解绑') + '</button>'
+      + '  <span style="font-size:11.5px;color:#7b8ba6">换平台需先解绑，再连接新的平台</span>'
       + '</div>'
-      + (b.phoneMask ? '' : '<div class="gcplat-mini">这条连接是早期版本建立的，建议断开后按新方式重新连接（手机号 + 登录密码），连接状态会更完整。</div>')
+      + (b.phoneMask ? '' : '<div class="gcplat-mini">这条连接是早期版本建立的，建议解绑后按新方式重新连接（手机号 + 登录密码），连接状态会更完整。</div>')
+      + (st.stale ? '<div class="gcplat-mini">暂时读不到最新状态，下面显示的是上次同步的结果；刷新或重新进入本页会自动同步，已连接不会被误清。</div>' : '')
       + '<div class="gcplat-msg' + (st.msgKind ? ' ' + st.msgKind : '') + '" id="gcPlatMsg">' + esc(st.msg) + '</div>';
+    box.setAttribute('data-plat-state', 'bound');
+    syncSection('bound', name);
     bindBound();
   }
 
   function renderAll() {
     injectStyle();
-    if (!tok()) { renderLogin(); return; }
-    if (st.bound) renderBound();
-    else renderPickers();
+    if (!tok()) { st.bound = null; syncSection('login', ''); renderLogin(); return; }
+    if (st.bound) { renderBound(); return; }
+    syncSection('free', '');
+    renderPickers();
+  }
+
+  /* 卡片标题右侧的小徽标：已连接时改成绿色「已连接 · 平台名」，未连接时保留原有提示 */
+  function syncSection(state, name) {
+    var card = $('gcPlatCard');
+    if (!card) return;
+    card.setAttribute('data-plat-state', state);
+    var chip = card.querySelector('.gc-pf-sec-title span');
+    if (!chip) return;
+    if (state === 'bound') {
+      chip.textContent = '已连接 · ' + (name || '平台');
+      chip.style.color = '#0aa06e';
+    } else {
+      chip.textContent = '一个账号只能连一个平台';
+      chip.style.color = '#2563eb';
+    }
   }
 
   /* ---------------- 交互 ---------------- */
@@ -219,11 +261,11 @@
     if (!btn) return;
     btn.addEventListener('click', function () {
       if (st.busy) return;
-      var name = (st.bound && st.bound.platformName) || '平台';
-      if (!confirm('确认断开与「' + name + '」的连接？断开后该 AI 助理将无法再读取你的馆内数据。')) return;
+      var name = (st.bound && (st.bound.platformName || st.bound.platform)) || '平台';
+      if (!confirm('确认解绑与「' + name + '」的连接？解绑后该 AI 助理将无法再读取你的馆内数据，你随时可以重新连接。')) return;
       st.busy = true;
       btn.disabled = true;
-      btn.textContent = '断开中…';
+      btn.textContent = '解绑中…';
       post('unbind').then(function (r) {
         st.busy = false;
         if (r && r.ok) {
@@ -231,12 +273,21 @@
           st.picked = '';
           st.msg = '';
           st.msgKind = '';
+          st.stale = false;
           renderAll();
-          toast(r.hint || '已断开连接');
+          setMsg('已解绑，可以连接到新的平台了', 'ok');
+          toast(r.hint || '已解绑「' + name + '」');
+          markBound();
+          broadcast('unbound', { platform: name });
+          fire('gc:platform-unbound', { platform: name });
+          /* 以服务端为准再对一次，避免本地与后端不一致 */
+          load(true, true);
+        } else if (r && r.error === 'unauthorized') {
+          renderAll();
+          setMsg('登录状态已失效，请重新登录后再解绑', 'err');
         } else {
-          btn.disabled = false;
-          btn.textContent = '断开连接';
-          setMsg((r && r.hint) || '断开失败，请稍后再试', 'err');
+          renderAll();
+          setMsg((r && r.hint) || '解绑失败，请稍后再试（连接状态未改变）', 'err');
         }
       });
     });
@@ -265,53 +316,150 @@
         st.bound = r.bound || null;
         st.msg = '';
         st.msgKind = '';
+        st.stale = false;
         renderAll();
-        toast(r.hint || '已正式连接');
-        try { document.dispatchEvent(new CustomEvent('gc:platform-bound', { detail: { bound: st.bound } })); } catch (e) {}
+        setMsg('已连接，连接状态已保存', 'ok');
+        toast(r.hint || ('已连接「' + (st.bound && st.bound.platformName) + '」'));
+        markBound();
+        broadcast('bound', { bound: st.bound });
+        fire('gc:platform-bound', { bound: st.bound });
+      } else if (r && r.bound) {
+        /* 已绑定其它平台（409）：展示已连接态 + 引导先解绑，不退回未连接 */
+        st.bound = r.bound;
+        renderAll();
+        setMsg((r && r.hint) || '每个账号只能连接一个平台，请先解绑当前平台', 'err');
+      } else if (r && r.error === 'unauthorized') {
+        renderAll();
+        setMsg('登录状态已失效，请重新登录后再连接', 'err');
       } else {
         var keep = st.bound;
-        st.bound = (r && r.bound) || null;
-        if (st.bound) { renderAll(); setMsg((r && r.hint) || '连接失败', 'err'); }
-        else { renderPickers(); setMsg((r && r.hint) || '连接失败，请稍后再试', 'err'); }
-        if (keep && !st.bound) st.bound = keep;
+        renderAll();
+        setMsg((r && r.hint) || '连接失败，请稍后再试', 'err');
+        if (keep && !st.bound) { st.bound = keep; renderAll(); }
       }
     });
   }
 
   /* ---------------- 数据 ---------------- */
-  function load(force) {
-    if (!tok()) { renderAll(); return Promise.resolve(); }
-    if (st.loaded && !force) { renderAll(); return Promise.resolve(); }
-    var box = root();
-    if (box) box.innerHTML = '<div class="gcplat-kv">正在读取连接状态…</div>';
-    return post('get').then(function (r) {
+  function markBound() {
+    try { localStorage.setItem(MARK, String(Date.now())); } catch (e) {}
+  }
+  /* 同源其它标签页同步：storage 事件在部分浏览器/隐私模式下不可靠，这里再走一次广播通道 */
+  function broadcast(type, extra) {
+    try {
+      if (!window.BroadcastChannel) return;
+      var bc = new BroadcastChannel('gc_platform_sync');
+      var payload = { type: type, at: Date.now() };
+      var k;
+      for (k in (extra || {})) payload[k] = extra[k];
+      bc.postMessage(payload);
+      bc.close();
+    } catch (e) {}
+  }
+  function fire(name, detail) {
+    try { window.dispatchEvent(new CustomEvent(name, { detail: detail || {} })); } catch (e) {}
+    try { document.dispatchEvent(new CustomEvent(name, { detail: detail || {} })); } catch (e) {}
+  }
+  /* 同一次操作 / 同一时刻只发一条 get，避免 focus、visibility、storage 连发重复请求 */
+  function load(force, quiet) {
+    if (!tok()) {
       st.loaded = true;
+      st.bound = null;
+      st.stale = false;
+      renderAll();
+      return Promise.resolve();
+    }
+    if (loading) return loading;
+    if (!force && st.loaded) { renderAll(); return Promise.resolve(); }
+    var box = root();
+    if (box && !quiet && !st.bound) box.innerHTML = '<div class="gcplat-kv">正在读取连接状态…</div>';
+    loading = post('get').then(function (r) {
+      loading = null;
+      st.loaded = true;
+      st.lastTry = Date.now();
       if (r && r.ok) {
-        st.platforms = r.platforms || [];
+        st.platforms = r.platforms || st.platforms;
         st.bound = r.bound || null;
+        st.stale = false;
         if (st.bound) st.picked = st.bound.platform || st.picked;
+        else st.picked = '';
       } else if (r && r.error === 'unauthorized') {
         st.platforms = [];
         st.bound = null;
+        st.stale = false;
+      } else {
+        /* 网络 / 服务异常：保留上次状态，绝不把「已连接」降级成「未连接」 */
+        st.stale = true;
       }
       renderAll();
+      return r;
     });
+    return loading;
+  }
+  /* 页面重新可见 / 重新进入「我的」时静默对齐一次服务端状态，带最小间隔防抖；
+     间隔内的请求不会被丢弃，而是延后到间隔结束时补发一次（保证最终一定对齐） */
+  function refreshSoon(gap) {
+    var wait = typeof gap === 'number' ? gap : 1500;
+    var left = wait - (Date.now() - (st.lastTry || 0));
+    if (left <= 0) {
+      if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
+      st.loaded = false;
+      return load(true, true);
+    }
+    if (refreshTimer) return;
+    refreshTimer = setTimeout(function () {
+      refreshTimer = null;
+      st.loaded = false;
+      load(true, true);
+    }, left);
+  }
+
+  function onLogin() { st.loaded = false; st.msg = ''; st.msgKind = ''; load(true, true); }
+  function onLogout() {
+    st.loaded = true; st.bound = null; st.picked = ''; st.phone = ''; st.msg = ''; st.msgKind = ''; st.stale = false;
+    renderAll();
   }
 
   function init() {
     if (!$('gcPlatCard')) return;
     injectStyle();
     load();
-    window.addEventListener('storage', function (e) { if (e && e.key === TK) { st.loaded = false; load(true); } });
-    document.addEventListener('gc:login', function () { st.loaded = false; load(true); });
-    document.addEventListener('gc:logout', function () {
-      st.loaded = false; st.bound = null; st.picked = ''; st.phone = ''; st.msg = '';
-      renderAll();
+    /* 登录/登出：全站事件在 window 上（gc-account.js），同时兼容旧的 document 事件 */
+    window.addEventListener('gc:acct-login', onLogin);
+    window.addEventListener('gc:acct-logout', onLogout);
+    document.addEventListener('gc:login', onLogin);
+    document.addEventListener('gc:logout', onLogout);
+    /* 连接页 / 其它标签页连上或解绑后广播：立即重新拉状态 */
+    window.addEventListener('storage', function (e) {
+      if (!e || !e.key) { st.loaded = false; refreshSoon(300); return; }
+      if (e.key === TK || e.key === MARK || e.key === 'gcAcctToken') { st.loaded = false; refreshSoon(300); }
     });
+    /* 移动端从连接页返回、桌面端切回标签页、重新打开「我的」：都对齐一次 */
+    document.addEventListener('gc:acct-shown', function () { refreshSoon(800); });
+    /* 同源其它标签页（含连接页 connect.html）连上/解绑时的即时广播，不依赖 storage 事件的时序 */
+    try {
+      if (window.BroadcastChannel) {
+        var bc = new BroadcastChannel('gc_platform_sync');
+        bc.onmessage = function (ev) {
+          var d = (ev && ev.data) || {};
+          if (!d.type) return;
+          st.loaded = false;
+          if (d.type === 'bound') refreshSoon(0); else refreshSoon(300);
+        };
+      }
+    } catch (e) {}
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshSoon(); });
+    window.addEventListener('focus', function () { refreshSoon(); });
+    window.addEventListener('pageshow', function (e) { if (e && e.persisted) refreshSoon(300); });
+    window.addEventListener('hashchange', function () { refreshSoon(); });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 
-  window.GCPlatformBind = { reload: function () { st.loaded = false; return load(true); } };
+  window.GCPlatformBind = {
+    reload: function () { st.loaded = false; return load(true); },
+    refresh: function () { st.loaded = false; return load(true, true); },
+    state: function () { return { bound: st.bound, loaded: st.loaded, stale: st.stale }; }
+  };
 })();

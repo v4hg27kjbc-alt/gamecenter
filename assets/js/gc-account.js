@@ -148,6 +148,32 @@
     if (t.id === 'gcMyEntry' || t.id === 'gcMyOrderEntry') { e.preventDefault(); gcMyOpen(); }
   }, true);
 
+  /* 每次打开「我的」都广播一次，让依赖账号状态的模块（平台连接卡片等）即时跟服务端对齐 */
+  function announced() {
+    try { document.dispatchEvent(new CustomEvent('gc:acct-shown')); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent('gc:acct-shown')); } catch (e) {}
+  }
+
+  /* 平台连接状态变化后，账号资料（收藏数、解锁标识等）也重新拉一次，避免只有连接卡片更新 */
+  function refreshProfileQuiet() {
+    if (!st.token) return;
+    api('profile', { token: st.token }).then(function (res) {
+      if (!res || !res.ok || !res.profile) return;
+      st.profile = res.profile;
+      applyProfile();
+      if (typeof window.__renderProfile === 'function') window.__renderProfile();
+      var p = $('gcAcctProfile');
+      if (p && p.style.display !== 'none') { try { renderProfile(); } catch (e) {} }
+      try { document.dispatchEvent(new CustomEvent('gc:acct-synced', { detail: { profile: res.profile } })); } catch (e) {}
+      try { window.dispatchEvent(new CustomEvent('gc:acct-synced', { detail: { profile: res.profile } })); } catch (e) {}
+    }).catch(function () {});
+  }
+  window.addEventListener('gc:platform-bound', refreshProfileQuiet);
+  window.addEventListener('gc:platform-unbound', refreshProfileQuiet);
+  window.addEventListener('storage', function (e) {
+    if (e && (e.key === 'gc_plat_mark' || e.key === 'gcAcctToken')) refreshProfileQuiet();
+  });
+
   function openMask(view, reason) {
     var mask = $('gcAcctMask');
     if (!mask) return;
@@ -159,6 +185,7 @@
       $('gcAcctAuth').style.display = 'none';
       $('gcAcctProfile').style.display = 'block';
       renderProfile();
+      announced();
     } else {
       $('gcAcctAuth').style.display = 'block';
       $('gcAcctProfile').style.display = 'none';
